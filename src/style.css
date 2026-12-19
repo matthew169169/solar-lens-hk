@@ -24,3 +24,16 @@
 .scan-controls > label { min-width: 0; }
 .scan-controls select { width: 100%; }
 #flight-link { color: var(--green); font-weight: 600; }
+
+/* v2.6 review: clearer scan status, falling values and noise hints */
+.metric-change.decrease{color:#b0583f}
+.scan-info{flex-basis:100%;display:grid;gap:4px;padding:11px 14px;border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:12px;background:#fbfcf8}
+.scan-info p{margin:0}
+.scan-info p:empty{display:none}
+.scan-info:not(:has(p:not(:empty))){display:none}
+#scan-source{color:var(--ink);font-weight:500}
+td small.small-region{color:#a4673b;font-weight:500}
+#run-detection[aria-busy="true"]{cursor:progress;opacity:.9}
+#run-detection[aria-busy="true"]>.icon{animation:scan-pulse 1.2s ease-in-out infinite}
+@keyframes scan-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){#run-detection[aria-busy="true"]>.icon{animation:none}}

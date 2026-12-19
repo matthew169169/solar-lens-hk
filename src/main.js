@@ -13,7 +13,7 @@ import { summary, cachedGeojson } from './measurement-cache.js';
 import clipping from 'polygon-clipping';
 import { planScan, commitScan, previewDimensions, scanWorkload, comparisonQuality } from './scan-plan.js';
 import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
-import { detect, cancelDetection } from './detector.js';
+import { detect, cancelDetection, MIN_REGION_M2 } from './detector.js';
 import { measure, centroid, polygonArea, geojson, compareCoverage, csvCell, pixelAreaM2, location } from './geometry.js';
 
 const icons = {
@@ -98,6 +98,8 @@ function restore(data) {
   if(typeof data.autoDetect==='boolean')$('#auto-detect').checked=data.autoDetect;
   state.projectId=data.id||crypto.randomUUID();state.datasetId=data.datasetId||null;state.title=String(data.title||'Solar study').slice(0,160);state.page=0;
   state.saveMode=shouldStoreStudy(data)?'saved':'trial';
+  // Keep the sidebar picker in step with a study restored after reload or from a library card.
+  const picker=$('#site-select');if([...picker.options].some(o=>o.value===state.datasetId))picker.value=state.datasetId;else picker.value='';
   state.views=[null,null];state.selected=null;state.tool='select';state.drawing=[];syncInputs();render();
 }
 function syncInputs() { $('#detector').value = state.settings.detector; $('#study-title').value = state.title; $('#tilt').value = state.settings.tilt; $('#module-area').value = state.settings.moduleArea; $('#threshold').value = state.settings.threshold; $('#gsd').value = state.settings.gsd; }
@@ -116,11 +118,14 @@ function renderMetrics() {
   const comparable=coverage.ok&&!reversed&&!mixedResolution&&!mismatch;
   const comparisonNote=reversed?'Photo dates appear reversed; correct their assignment.':mixedResolution?'Scan resolutions differ. Rescan at comparable detail before comparing.':mismatch||coverage.message;
   const unscaled = now && pixelAreaM2(current.meta) == null;
-  const change = comparable ? delta(older?.count, newer?.count) : state.images.filter(Boolean).length===1?'Single-photo scan':coverage.ok?'Comparison needs checking':'Match coverage to compare';
-  const areaChange = comparable ? delta(older?.plan, newer?.plan, 1) : state.images.filter(Boolean).length===1?'Single-photo scan':coverage.ok?'Comparison needs checking':'Match coverage to compare';
+  const loaded = state.images.filter(Boolean).length;
+  const notComparable = !loaded ? 'Add a photo to begin' : loaded===1?'Single-photo scan':coverage.ok?'Comparison needs checking':'Match coverage to compare';
+  const change = comparable ? delta(older?.count, newer?.count) : notComparable;
+  const areaChange = comparable ? delta(older?.plan, newer?.plan, 1) : notComparable;
+  const trend = (a, b) => comparable && a != null && b != null && b < a ? ' decrease' : '';
   $('#metrics').innerHTML = `
-  <article class="metric-card"><div class="metric-top"><span>${now?.estimated === false && now?.arrays ? 'Counted panels' : 'Estimated panels'}</span>${icon('grid')}</div><div class="metric-value">${displayCount(now)}</div><div class="metric-compare"><span class="metric-change">${esc(change)}</span><span>${other}: ${displayCount(old)}</span></div></article>
-  <article class="metric-card"><div class="metric-top"><span>${unscaled ? 'Image coverage' : 'Panel footprint'}</span>${icon('layers')}</div><div class="metric-value">${unscaled ? number(now.coverage, 2) : number(now?.plan, 1)} <small>${unscaled ? '%' : 'm²'}</small></div><div class="metric-compare">${unscaled ? '<span>Included pixels · scale unknown</span>' : `<span class="metric-change">${esc(areaChange)}</span><span>${other}: ${number(old?.plan, 1)} m²</span>`}</div></article>
+  <article class="metric-card"><div class="metric-top"><span>${now?.estimated === false && now?.arrays ? 'Counted panels' : 'Estimated panels'}</span>${icon('grid')}</div><div class="metric-value">${displayCount(now)}</div><div class="metric-compare"><span class="metric-change${trend(older?.count, newer?.count)}">${esc(change)}</span><span>${other}: ${displayCount(old)}</span></div></article>
+  <article class="metric-card"><div class="metric-top"><span>${unscaled ? 'Image coverage' : 'Panel footprint'}</span>${icon('layers')}</div><div class="metric-value">${unscaled ? number(now.coverage, 2) : number(now?.plan, 1)} <small>${unscaled ? '%' : 'm²'}</small></div><div class="metric-compare">${unscaled ? '<span>Included pixels · scale unknown</span>' : `<span class="metric-change${trend(older?.plan, newer?.plan)}">${esc(areaChange)}</span><span>${other}: ${number(old?.plan, 1)} m²</span>`}</div></article>
   <article class="metric-card"><div class="metric-top"><span>Panel surface area</span>${icon('sun')}</div><div class="metric-value">${number(now?.face, 1)} <small>m²</small></div><div class="metric-compare"><span>${state.settings.tilt === '' ? 'Tilt needed to calculate' : `Study tilt: ${esc(state.settings.tilt)}° · area overrides apply`}</span><span>${other}: ${number(old?.face, 1)} m²</span></div></article>
   <article class="metric-card dark"><div class="metric-top"><span>Connected regions</span>${icon('pin')}</div><div class="metric-value">${number(now?.arrays)}</div><div class="metric-compare"><span><i class="live-dot"></i> ${number(now?.reviewed || 0)} reviewed</span><span>${state.images.filter(Boolean).length===1?'Current':state.active === 0 ? 'Older' : 'Newer'} photo</span></div></article>`;
   $('#workspace-status').textContent=state.busy?'DETECTION RUNNING':!now?'READY TO SCAN':!now.arrays?'NO CANDIDATES · CHECK FOR MISSED PANELS':now.reviewed===now.arrays?'ALL INCLUDED AREAS REVIEWED':'AI CANDIDATES · REVIEW REQUIRED';
@@ -132,7 +137,9 @@ function renderMetrics() {
   $('#scan-target').innerHTML = state.images.some(Boolean) ? state.images.map((im,i)=>im?`<option value="${i}" ${state.active===i?'selected':''}>${i?'Newer':'Older'} · ${esc(im.name)}</option>`:'').join('') : '<option value="">Upload a photo first</option>';
   $('#scan-target').disabled = state.busy || !state.images.some(Boolean);
   $('#scan-scope').disabled = state.busy;
-  $('#run-detection').textContent = $('#scan-scope').value === 'both' ? 'Detect both loaded photos' : 'Detect current photo';
+  const runLabel = state.busy ? 'Detecting…' : $('#scan-scope').value === 'both' ? 'Detect both loaded photos' : 'Detect current photo';
+  $('#run-detection').innerHTML = `${icon('scan')} ${runLabel}${state.busy ? '' : ' ' + icon('arrow')}`;
+  $('#run-detection').setAttribute('aria-busy', String(state.busy));
   $('#results-for').textContent = current ? `Results for: ${current.name}` : 'No current photo selected';
   $('#scan-source').textContent = current ? current.read ? 'Original attached · scans this photo locally' : 'Saved preview · scans this photo at preview resolution. Reattach the original for full detail.' : 'Your uploaded photo stays selected during detection.';
   const preview=current?.previewSize|| (current ? previewDimensions(current.meta.width,current.meta.height):null);
@@ -150,7 +157,7 @@ function renderMetrics() {
     $('#results-for').textContent += ' · ' + coverageText + guidance;
   }
   $('#scan-details').hidden=!run;
-  $('#scan-details-content').textContent=run?`${run.model || 'Detector unknown'} · ${run.source||run.inferenceEngine||'Saved AI results'} · ${number(run.tiles)} tiles${run.elapsedSeconds!=null?` · ${number(run.elapsedSeconds,2)} seconds`:''} · threshold ${run.confidenceThreshold??'—'}${run.workingGsdM?` · ${number(run.workingGsdM,3)} m/pixel`:''} · ${run.timestamp?new Date(run.timestamp).toLocaleString():'Date not recorded'}`:'';
+  $('#scan-details-content').textContent=run?`${run.model || 'Detector unknown'} · ${run.source||run.inferenceEngine||'Saved AI results'} · ${number(run.tiles)} tiles${run.elapsedSeconds!=null?` · ${number(run.elapsedSeconds,2)} seconds`:''} · threshold ${run.confidenceThreshold??'—'}${run.maskEdges?` · ${run.maskEdges} mask edges`:''}${run.minRegionM2?` · regions ≥ ${run.minRegionM2} m²`:''}${run.workingGsdM?` · ${number(run.workingGsdM,3)} m/pixel`:''} · ${run.timestamp?new Date(run.timestamp).toLocaleString():'Date not recorded'}`:'';
   document.querySelectorAll('#settings-section input,#settings-section select').forEach(el=>el.disabled=state.busy);
   $('#gsd').disabled = state.busy || drone;
   $('#draw-area').disabled=state.busy;
@@ -175,7 +182,8 @@ function renderInventory() {
   const image = state.images[state.active];
   $('#period-tabs').querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.period) === state.active));
   const features = image?.features || [];
-  let filtered = features.filter(f => state.filter === 'all' ? !f.excluded : state.filter === 'excluded' ? f.excluded : !f.excluded && (state.filter === 'reviewed' ? f.reviewed : !f.reviewed));
+  const small = f => { const plan = measure(f, image.meta, state.settings).plan; return plan != null && plan < MIN_REGION_M2; };
+  let filtered = features.filter(f => state.filter === 'all' ? !f.excluded : state.filter === 'excluded' ? f.excluded : state.filter === 'small' ? !f.excluded && small(f) : !f.excluded && (state.filter === 'reviewed' ? f.reviewed : !f.reviewed));
   filtered = filtered.filter(f => !state.areaSearch || f.id.toLowerCase().includes(state.areaSearch.toLowerCase()));
   if (state.areaSort === 'area') {
     const areas = new Map(filtered.map(f => [f, polygonArea(f.rings)]));
@@ -184,10 +192,10 @@ function renderInventory() {
   state.page = Math.max(0, Math.min(state.page, Math.ceil(filtered.length / 50)-1));
   $('#inventory-count').textContent = image?.analyzed ? `${filtered.length} areas · ${features.filter(f => f.reviewed && !f.excluded).length} reviewed` : 'Detection not run';
   $('#draw-area').classList.toggle('active', state.tool === 'draw');
-  if (!filtered.length) { $('#inventory').innerHTML = `<div class="empty-inventory">${icon('scan')}<h3>${image?.analyzed ? 'No areas in this view' : 'Your findings will appear here'}</h3><p>${image?.analyzed ? 'Check for missed panels and draw any visible solar areas manually.' : 'Upload a current photo and run detection, or explore a supplied study.'}</p></div>`;updateBulkControls(); return; }
+  if (!filtered.length) { $('#inventory').innerHTML = `<div class="empty-inventory">${icon('scan')}<h3>${image?.analyzed ? state.filter === 'small' ? 'No regions under 1 m²' : 'No areas in this view' : 'Your findings will appear here'}</h3><p>${image?.analyzed ? state.filter === 'small' ? (pixelAreaM2(image.meta) == null ? 'Set the photo scale to find regions by area.' : 'Every included region is at least 1 m².') : 'Check for missed panels and draw any visible solar areas manually.' : 'Upload a current photo and run detection, or explore a supplied study.'}</p></div>`;updateBulkControls(); return; }
   $('#inventory').innerHTML = `<div class="table-scroll"><table><thead><tr><th class="selection-cell"><input type="checkbox" id="select-page" aria-label="Select all areas on this page" ${state.busy?'disabled':''} /></th><th>Solar area</th><th>Panels</th><th>Plan area</th><th>Face area</th><th>Location</th><th>Status</th><th></th></tr></thead><tbody>${filtered.slice(state.page*50, (state.page+1)*50).map(f => {
     const m = measure(f, image.meta, state.settings);
-    return `<tr data-row="${esc(f.id)}" class="${f.excluded ? 'row-excluded' : ''} ${state.areaSelection.has(f.id)?'row-selected':''}"><td class="selection-cell"><input type="checkbox" data-select-area="${esc(f.id)}" aria-label="Select area ${esc(f.id)}" ${state.areaSelection.has(f.id)?'checked':''} ${state.busy?'disabled':''} /></td><td><span class="area-dot"></span><strong>${esc(f.id)}</strong><small>${f.method?.startsWith('Manual') ? 'Manually traced' : 'Solar region'}</small></td><td>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</td><td>${number(m.plan, 1)} <small>m²</small></td><td>${number(m.face, 1)} <small>m²</small></td><td class="location-cell">${m.position ? `${m.position[1].toFixed(5)}° N<br>${m.position[0].toFixed(5)}° E` : 'Unlocated'}</td><td><span class="status-pill ${f.excluded ? 'excluded' : f.reviewed ? 'reviewed' : ''}">${f.excluded ? 'Excluded' : f.reviewed ? 'Reviewed' : 'Needs review'}</span></td><td><button class="review-button" data-review="${esc(f.id)}">Review ${icon('arrow')}</button></td></tr>`;
+    return `<tr data-row="${esc(f.id)}" class="${f.excluded ? 'row-excluded' : ''} ${state.areaSelection.has(f.id)?'row-selected':''}"><td class="selection-cell"><input type="checkbox" data-select-area="${esc(f.id)}" aria-label="Select area ${esc(f.id)}" ${state.areaSelection.has(f.id)?'checked':''} ${state.busy?'disabled':''} /></td><td><span class="area-dot"></span><strong>${esc(f.id)}</strong><small class="${m.plan != null && m.plan < MIN_REGION_M2 && !f.method?.startsWith('Manual') ? 'small-region' : ''}">${f.method?.startsWith('Manual') ? 'Manually traced' : m.plan != null && m.plan < MIN_REGION_M2 ? 'Under 1 m² · likely noise' : 'Solar region'}</small></td><td>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</td><td>${number(m.plan, 1)} <small>m²</small></td><td>${number(m.face, 1)} <small>m²</small></td><td class="location-cell">${m.position ? `${m.position[1].toFixed(5)}° N<br>${m.position[0].toFixed(5)}° E` : 'Unlocated'}</td><td><span class="status-pill ${f.excluded ? 'excluded' : f.reviewed ? 'reviewed' : ''}">${f.excluded ? 'Excluded' : f.reviewed ? 'Reviewed' : 'Needs review'}</span></td><td><button class="review-button" data-review="${esc(f.id)}">Review ${icon('arrow')}</button></td></tr>`;
   }).join('')}</tbody></table></div><div class="pagination"><span>${state.page*50+1}–${Math.min((state.page+1)*50,filtered.length)} of ${filtered.length}</span><button class="button small" id="previous-page" ${state.page===0?'disabled':''}>Previous</button><button class="button small" id="next-page" ${(state.page+1)*50>=filtered.length?'disabled':''}>Next</button></div>`;
   $('#previous-page').onclick=()=>{state.page--;renderInventory();}; $('#next-page').onclick=()=>{state.page++;renderInventory();};
   document.querySelectorAll('[data-review]').forEach(b => b.onclick = () => review(b.dataset.review));

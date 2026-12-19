@@ -2,6 +2,10 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Review, accuracy and design · v2.6
+
+Detected outlines now follow the model's mask values between grid cells instead of snapping to whole cells. Against the 210 traced outlines on eight Hong Lok Yuen frames, mean aerial IoU rose from 60.3% to 61.1% at the default 0.35 cutoff and improved on every frame. The overestimate of traced area fell from 5.3% to 1.7%. Scaled aerial scans also drop regions under 1 m², and the review filter can list those regions in supplied results so you can exclude them together. The [v2.6 notes](docs/releases/v2.6.md) list the measurements, fixes and design changes. The [decoder check](research/hly/README.md#mask-edge-check) reproduces the comparison from local photos.
+
 ## Hong Kong solar records and weather · v2.5
 
 Open [HK solar](https://matthew169169.github.io/solar-lens-hk/#solar) to check a survey date, explore monthly solar radiation or estimate energy for one measured photo. Select a study and filter to reviewed areas before exporting a monthly CSV. The default weather year is 2024, the latest shared year with complete measurements. A photo without a reliable scale can still be checked against the daily records.
@@ -43,7 +47,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs 69 tests covering measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
+`npm test` runs 71 tests covering mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
 
 ## Features
 
