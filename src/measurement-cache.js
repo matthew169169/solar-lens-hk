@@ -16,11 +16,14 @@ function memoizeImage(calculate) {
 }
 
 export const summary = memoizeImage(calculateSummary);
+export const reviewedSummary = memoizeImage((image, settings) => calculateSummary(image && {
+  ...image, features: image.features.filter(feature => feature.reviewed),
+}, settings));
 const imageGeojson = memoizeImage((image, settings) => calculateGeojson([image], settings));
-export function cachedGeojson(images, settings) {
+export function cachedGeojson(images, settings, period = 'both') {
   const result = { type: 'FeatureCollection', features: [], skipped_unlocated_ids: [], generated_at: new Date().toISOString() };
   images.forEach((image, index) => {
-    if (!image) return;
+    if (!image || (period !== 'both' && String(index % 2) !== String(period))) return;
     const data = imageGeojson(image, settings);
     result.note = data.note;
     result.features.push(...data.features.map(feature => ({ ...feature, properties: { ...feature.properties, period: index % 2 ? 'newer' : 'older' } })));

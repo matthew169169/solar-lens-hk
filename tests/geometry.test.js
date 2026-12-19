@@ -38,3 +38,56 @@ test('GeoJSON exports WGS84, net area and count provenance', () => {
 test('CSV safely escapes formulas and embedded quotes', () => {
   assert.equal(csvCell('=SUM(A1)'), '"\'=SUM(A1)"'); assert.equal(csvCell('a"b'), '"a""b"');
 });
+test('a rotated footprint inside the same bounds and reversed pixel order cannot link', () => {
+  const diamond = { ...meta,affine:[.05,.05,807500,.05,-.05,818595] };
+  const rotated = { ...meta,affine:[-.1,0,807510,0,.1,818590] };
+  assert.equal(compareCoverage(meta,diamond).ok,false);
+  assert.equal(compareCoverage(meta,rotated).ok,false);
+  assert.equal(compareCoverage(meta,{ ...meta,width:200,height:200,affine:[.05,0,807500,0,-.05,818600] }).ok,true);
+});
+
+test('Web Mercator ground scale is consistent across scan planning and measured area', async () => {
+  const {scanWorkload} = await import('../src/scan-plan.js');
+  const m = { ...meta,width:20,height:10,crs:'EPSG:3857',affine:[1,0,0,0,-1,8399742.889818] };
+  const settings = { tilt:0,moduleArea:2,gsd:1 };
+  const result = summary({meta:m,features:[square],analyzed:true},settings);
+  const scan = scanWorkload(m,settings);
+  assert.ok(Math.abs(scan.nativeGsd - .5) < 1e-6);
+  assert.ok(Math.abs(result.plan - 50) < .001);
+  assert.equal(result.plan,measure(square,m,settings).plan);
+  assert.ok(Math.abs(scan.scale - 2) < 1e-6);
+});
+
+test('summary totals preserve individual measurements on every supplied image', async () => {
+  const { readFileSync } = await import('node:fs');
+  const files = JSON.parse(readFileSync('public/demo/manifest.json')).pairs;
+  for (const {path} of files) {
+    const {images} = JSON.parse(readFileSync('public/' + path));
+    for (const image of images) {
+      for (const tilt of ['0','35','']) {
+        const settings = { tilt,moduleArea:'2.2' };
+        const active = image.features.filter(f => !f.excluded);
+        const data = active.map(f => measure(f,image.meta,settings));
+        const total = key => data.some(m => m[key] == null) ? null : data.reduce((sum,m)=>sum + m[key],0);
+        assert.deepEqual(summary(image,settings), {
+          arrays:active.length, reviewed:active.filter(f => f.reviewed).length,
+          plan:total('plan'), face:total('face'), count:total('count'), estimated:data.some(m => m.estimated),
+          coverage:100 * active.reduce((sum,f)=>sum + polygonArea(f.rings),0) / (image.meta.width * image.meta.height),
+        });
+      }
+    }
+  }
+});
+
+test('single-period maps skip unselected geometry and report only active omissions', async () => {
+  const {libraryGeojson} = await import('../src/library.js');
+  const a = {meta,features:[square],analyzed:true};
+  const b = {meta:{ ...meta,crs:null },features:[square],analyzed:true};
+  const data = [{id:'study',images:[a,b]}];
+  const older = libraryGeojson(data,{},'0');
+  assert.equal(older.features[0].properties.period,'older');
+  assert.deepEqual(older.skipped_unlocated_ids,[]);
+  assert.deepEqual(libraryGeojson(data,{},'1').skipped_unlocated_ids,['study:A1']);
+  assert.equal(libraryGeojson(data,{}).features.length,1);
+  assert.equal(libraryGeojson([{images:[null,a]}],{},'1').features[0].properties.period,'newer');
+});

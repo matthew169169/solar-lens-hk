@@ -1,6 +1,6 @@
 import clipping from 'polygon-clipping';
 import { canvas } from './imagery.js';
-import { polygonArea, pixelAreaM2 } from './geometry.js';
+import { polygonArea } from './geometry.js';
 import { scanWorkload } from './scan-plan.js';
 import { modelFor } from './models.js';
 
@@ -37,7 +37,6 @@ export async function detect(image, options, onProgress) {
   await ready;
   checkCancelled();
   const { width, height } = image.meta;
-  const areaFactor = pixelAreaM2(image.meta);
   const { scale, nativeGsd, tiles: total } = scanWorkload(image.meta, options, image.sourceScale || 1);
   // Limit downsampling to the requested working GSD; never invent detail by upsampling.
   const stride = 512 * scale, margin = 64 * scale;
@@ -79,7 +78,7 @@ export async function detect(image, options, onProgress) {
   }
   checkCancelled();
   padded.width = 0; padded.height = 0;
-  const minPixels = detector === 'drone' ? 100 * scale * scale : areaFactor ? .3 / areaFactor : 12;
+  const minPixels = detector === 'drone' ? 100 * scale * scale : nativeGsd ? .3 / (nativeGsd * nativeGsd) : 12;
   const features = merged.filter(r => polygonArea(r) >= minPixels).map((rings, i) => ({ id: `A${String(i + 1).padStart(3, '0')}`, rings, score: null, count: null, reviewed: false, excluded: false, method: model.method }));
   return { features, run: { model: model.id, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
 }

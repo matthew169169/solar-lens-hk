@@ -1,6 +1,5 @@
 import './style.css';
 import { MODELS, comparisonWarning } from './models.js';
-import { mountFlight } from './flight.js';
 import { layout } from './layout.js';
 import { calibrate } from './calibration.js';
 import { projectSettings, libraryGeojson } from './library.js';
@@ -178,7 +177,10 @@ function renderInventory() {
   const features = image?.features || [];
   let filtered = features.filter(f => state.filter === 'all' ? !f.excluded : state.filter === 'excluded' ? f.excluded : !f.excluded && (state.filter === 'reviewed' ? f.reviewed : !f.reviewed));
   filtered = filtered.filter(f => !state.areaSearch || f.id.toLowerCase().includes(state.areaSearch.toLowerCase()));
-  if (state.areaSort === 'area') filtered.sort((a,b) => polygonArea(b.rings)-polygonArea(a.rings));
+  if (state.areaSort === 'area') {
+    const areas = new Map(filtered.map(f => [f, polygonArea(f.rings)]));
+    filtered.sort((a, b) => areas.get(b) - areas.get(a));
+  }
   state.page = Math.max(0, Math.min(state.page, Math.ceil(filtered.length / 50)-1));
   $('#inventory-count').textContent = image?.analyzed ? `${filtered.length} areas · ${features.filter(f => f.reviewed && !f.excluded).length} reviewed` : 'Detection not run';
   $('#draw-area').classList.toggle('active', state.tool === 'draw');
@@ -200,17 +202,35 @@ function updateBulkControls(){
   const boxes=[...document.querySelectorAll('[data-select-area]')],chosen=boxes.filter(b=>b.checked).length,all=$('#select-page');
   if(all){all.checked=!!boxes.length&&chosen===boxes.length;all.indeterminate=chosen>0&&chosen<boxes.length;}
 }
-function render() { renderMetrics(); renderImages(); renderInventory(); if (state.tab === 'map') renderMap(state.mapPeriod).catch(e=>error(e.message)); }
-function setTab(tab) {
-  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], flight:['Flight check','Hong Lok Yuen','12 November 2026 · Compare the marked roofs with two detectors, frame by frame.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
+let solarPanel;
+async function showSolar(flightDay = false) {
+  try {
+    if (!solarPanel) {
+      const { mountSolar } = await import('./solar.js');
+      solarPanel ??= mountSolar($('#solar-page'), download, (tab, index) => {
+        setTab(tab);
+        if (state.active !== index) selectPhoto(index);
+      });
+    }
+    if (state.tab === 'solar') solarPanel(state, flightDay);
+  } catch (e) {
+    $('#solar-page').textContent = 'Could not open solar records. Reopen HK solar to retry.';
+    solarPanel = null;
+    error(e.message);
+  }
+}
+function render() { if (state.tab === 'solar') showSolar(); renderMetrics(); renderImages(); renderInventory(); if (state.tab === 'map') renderMap(state.mapPeriod).catch(e=>error(e.message)); }
+function setTab(tab, flightDay = false) {
+  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], flight:['Flight check','Hong Lok Yuen','12 November 2026 · Compare the marked roofs with two detectors, frame by frame.'], solar:['HK solar','Solar energy in Hong Kong','Explore solar radiation, estimate energy from one photo and check the local weather.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
   const title=titles[tab]; $('#page-label').textContent=title[0]; $('#page-title').textContent=title[1]; $('#page-description').textContent=title[2]; $('.heading-actions').hidden=tab!=='overview';
   state.tab = tab;
-  $('#export-open').hidden = tab === 'flight';
+  $('#export-open').hidden = tab === 'flight' || tab === 'solar';
+  if (tab === 'solar') showSolar(flightDay);
   if (tab === 'flight') loadFlight();
-  const hash = tab === 'flight' ? '#flight' : '';
-  if (locationHashIsFlight() || hash) window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+  const hash = ['flight','solar'].includes(tab) ? '#' + tab : '';
+  if (linkedTab() || hash) window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
   if (tab !== 'overview') $('#toast').hidden = true;
-  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab)); for (const name of ['overview', 'studies', 'map', 'flight', 'method']) $(`#${name}-page`).hidden = name !== tab; if (tab === 'map') setTimeout(()=>renderMap(state.mapPeriod).catch(e=>error(e.message)), 0); if (tab === 'studies') renderStudies(); }
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab)); for (const name of Object.keys(titles)) $(`#${name}-page`).hidden = name !== tab; if (tab === 'map') setTimeout(()=>renderMap(state.mapPeriod).catch(e=>error(e.message)), 0); if (tab === 'studies') renderStudies(); }
 function svgPoint(svg, event) { const p = svg.createSVGPoint(); p.x = event.clientX; p.y = event.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y]; }
 function refreshView(index) {
   if (state.sync && compareCoverage(state.images[0]?.meta,state.images[1]?.meta).ok) { const other=1-index, m=state.images[index].meta, o=state.images[other].meta; const v=viewBox(index); state.views[other]=[v[0]/m.width*o.width,v[1]/m.height*o.height,v[2]/m.width*o.width,v[3]/m.height*o.height]; const otherSvg=$(`[data-svg="${other}"]`); if(otherSvg)otherSvg.setAttribute('viewBox',state.views[other].join(' ')); updateDetail(other); }
@@ -239,6 +259,15 @@ function updateDetail(index) {
     } catch { /* The navigation preview remains available if a detail decode fails. */ }
   }, 220);
 }
+function detachOriginal() {
+  if (!isOriginalStudy({ id: state.projectId, datasetId: state.datasetId })) return;
+  state.projectId = crypto.randomUUID();
+  state.datasetId = null;
+  state.saveMode = 'trial';
+  state.title = 'New photo study';
+  $('#site-select').value = '';
+  syncInputs();
+}
 const uploadVersions = [0,0];
 async function loadUpload(file,index) {
   if (!file || state.busy || state.initializing || state.libraryBusy) return;
@@ -249,9 +278,7 @@ async function loadUpload(file,index) {
     if(token!==uploadVersions[index]){releaseImage(im);return;}
     const existing=state.images[index];
     const reattach=isOriginalReattachment(existing,im);
-    if(!reattach&&isOriginalStudy({id:state.projectId,datasetId:state.datasetId})){
-      state.projectId=crypto.randomUUID();state.datasetId=null;state.saveMode='trial';state.title='New photo study';$('#site-select').value='';syncInputs();
-    }
+    if (!reattach) detachOriginal();
     if(reattach){im.features=existing.features;im.analyzed=existing.analyzed;im.run=existing.run;im.date=existing.date;im.meta={...existing.meta,original:true};}
     releaseImage(existing);history.clear();state.tool='select';state.drawing=[];state.areaSelection.clear();loadedImage=reattach?null:im;state.images[index]=im;state.views[index]=null;state.active=index;state.mapPeriod=String(index);state.selected=null;state.page=0;
     toast(reattach?'Original reattached. Reviews are preserved; use Detect current photo to rescan.':'Photo ready. Check the date, scale and location, then run detection.');
@@ -265,7 +292,7 @@ function bindImages() {
     card.ondragover=e=>{e.preventDefault();if(!state.busy)card.classList.add('drag-over');};card.ondragleave=()=>card.classList.remove('drag-over');
     card.ondrop=e=>{e.preventDefault();card.classList.remove('drag-over');loadUpload(e.dataTransfer.files[0],Number(card.dataset.drop));};
   });
-  document.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{if(state.busy)return;const i=Number(button.dataset.remove);workspaceEpoch++;releaseImage(state.images[i]);history.clear();uploadVersions[i]++;state.loading[i]=false;state.images[i]=null;state.views[i]=null;if(state.active===i&&state.images[1-i])state.active=1-i;state.tool='select';state.drawing=[];state.selected=null;state.mapPeriod=String(state.active);render();save();});
+  document.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{if(state.busy)return;const i=Number(button.dataset.remove);workspaceEpoch++;detachOriginal();resetReviewFilters();releaseImage(state.images[i]);history.clear();uploadVersions[i]++;state.loading[i]=false;state.images[i]=null;state.views[i]=null;if(state.active===i&&state.images[1-i])state.active=1-i;state.tool='select';state.drawing=[];state.selected=null;state.mapPeriod=String(state.active);render();save();});
   document.querySelectorAll('[data-date]').forEach(input => input.onchange = () => { const im = state.images[Number(input.dataset.date)]; if (im) { im.date = input.value.slice(0, 80); renderMetrics(); save(); } });
   document.querySelectorAll('[data-georef]').forEach(button => button.onclick = () => openGeoref(Number(button.dataset.georef)));
   document.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { const [i, factor] = b.dataset.zoom.split(','); zoom(Number(i), Number(factor)); });
@@ -333,9 +360,9 @@ async function renderMap(period = state.mapPeriod) {
   const L=await leafletLoading;if(version!==mapVersion)return;
   $('#map-period').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.mapPeriod===period));
   if (!leaflet) { leaflet = L.map('map', { preferCanvas: true }).setView([22.34, 114.12], 11); L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 20 }).addTo(leaflet); }
-  const data = $('#map-scope').value==='all' ? libraryGeojson(await getStudies(),state.settings) : cachedGeojson(state.images,state.settings);
+  const data = $('#map-scope').value==='all' ? libraryGeojson(await getStudies(),state.settings,period) : cachedGeojson(state.images,state.settings,period);
   if(version!==mapVersion)return;
-  leaflet.eachLayer(layer => { if (!(layer instanceof L.TileLayer)) leaflet.removeLayer(layer); }); const selected = data.features.filter(f => period === 'both' || f.properties.period === (period === '0' ? 'older' : 'newer'));
+  leaflet.eachLayer(layer => { if (!(layer instanceof L.TileLayer)) leaflet.removeLayer(layer); }); const selected = data.features;
   const group = L.geoJSON({ type: 'FeatureCollection', features: selected }, { style: f => ({ color: f.properties.period === 'older' ? '#ca9c53' : '#238a66', weight: 2, fillOpacity: .35 }), onEachFeature: (f, layer) => { const p = f.properties; layer.bindPopup(`<strong>${esc(p.study||state.title)} · ${esc(p.id)} · ${esc(p.period)}</strong><br>${esc(p.image)}<br>${number(p.plan_area_m2, 1)} m² footprint<br>${p.count_method === 'area-based estimate' ? '≈ ' : ''}${number(p.count)} panels<br>${esc(p.count_method)}`); } }).addTo(leaflet);
   if (selected.length) leaflet.fitBounds(group.getBounds(), { padding: [40, 40], maxZoom: 19 });
   $('#map-note').textContent = `${selected.length} solar areas displayed. ${data.skipped_unlocated_ids.length ? `${data.skipped_unlocated_ids.length} unlocated areas omitted; set coordinates to include them.` : 'Map outlines inherit the photographs’ coordinate accuracy.'} Basemap tiles require internet.`;
@@ -389,13 +416,25 @@ function changeDetector(detector) {
   if (detector !== state.settings.detector) editSettings({ detector, threshold: MODELS[detector].threshold });
 }
 $('#detector').onchange=e=>changeDetector(e.target.value);
-const loadFlight = mountFlight($('#flight-page'), () => {
+let flightPanel;
+async function loadFlight() {
+  try {
+    if (!flightPanel) {
+      const { mountFlight } = await import('./flight.js');
+      flightPanel ??= mountFlight($('#flight-page'), useDrone, () => setTab('solar', true));
+    }
+    await flightPanel();
+  } catch (e) {
+    error('Flight check could not load. Reopen the tab to retry. ' + e.message);
+  }
+}
+function useDrone() {
   if (state.busy || state.initializing || state.loading.some(v=>v!==false)) return toast('Finish the current operation first.');
   changeDetector('drone');
   setTab('overview');
   $('#detector').focus();
   toast('Drone model selected. Add a photo or scan the current one. Existing results stay until a new scan completes.');
-});
+}
 $('#auto-detect').onchange=()=>{if(!$('#auto-detect').checked)autoScans.clear();save();};
 $('#live-sample').onclick = async () => {
   if (state.busy || state.loading.some(v=>v!==false)) return;
@@ -471,7 +510,7 @@ async function loadDemo(id) {
     if(saved)data=structuredClone(saved);
     else{if(!item)return;const res=await fetch(new URL(item.path,document.baseURI));if(!res.ok)throw new Error('Could not load this study. Try again.');data={...await res.json(),id:`dataset-${id}`,datasetId:id,version:1,settings:{...state.settings,detector:'aerial',threshold:MODELS.aerial.threshold}};}
     if(version!==studyVersion)return;
-    restore(data);save();$('#site-select').value=data.datasetId||'';setTab('overview');
+    restore(data);save();$('#site-select').value=data.datasetId||'';if(state.tab!=='solar')setTab('overview');
     toast(saved?'Reopened your saved comparison.':'Study loaded. AI candidates need review.');
   }catch(e){error(e.message);}
 }
@@ -602,7 +641,10 @@ async function initialize(){
  if(current){try{restore(current);if(current.images.some(Boolean)&&!state.projects.some(p=>p.id===state.projectId))state.projects.push(serialize());return;}catch{error('The last project could not be restored. Other saved studies remain in the library.');}}
  const first=state.manifest.find(p=>p.id==='haeco')||state.manifest[0];if(first){$('#site-select').value=first.id;await loadDemo(first.id);}
 }
-const openFlightOnLoad = locationHashIsFlight();
-initialize().then(() => { if (openFlightOnLoad) setTab('flight'); });
-function locationHashIsFlight() { return window.location.hash === '#flight'; }
-window.addEventListener('hashchange', () => { if (locationHashIsFlight()) setTab('flight'); });
+function linkedTab() {
+  const name = window.location.hash.slice(1);
+  return ['flight','solar'].includes(name) ? name : null;
+}
+const firstTab = linkedTab();
+initialize().then(() => { if (firstTab) setTab(firstTab); });
+window.addEventListener('hashchange', () => setTab(linkedTab() || 'overview'));

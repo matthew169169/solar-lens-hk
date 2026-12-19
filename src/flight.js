@@ -1,5 +1,7 @@
 import report from '../research/hly/results.json';
 import flightFile from '../research/hly/flight.csv?url';
+import flightScreen from '../research/hly/flight.csv?raw';
+import { mountScreen } from './flight-screen.js';
 import './flight.css';
 
 const percent = n => (n * 100).toFixed(1) + '%';
@@ -8,7 +10,7 @@ const average = (key, metric = 'iou') => held.reduce((sum, row) => sum + row[key
 const path = polygons => polygons.map(p => 'M' + p.join(' ') + 'Z').join('');
 const label = { baseline: 'Aerial · native', matched: 'Aerial · matched scale', holdout: 'Drone · held out', refit: 'Drone · final fit' };
 
-export function mountFlight(page, useDetector) {
+export function mountFlight(page, useDetector, checkDate) {
   const el = selector => page.querySelector(selector);
   let row = held[0], mode = 'holdout', records, photo, version = 0;
   page.innerHTML = `
@@ -50,10 +52,12 @@ export function mountFlight(page, useDetector) {
       </div>
       <p class="flight-message" role="status" id="flight-message"></p>
     </div>
+    <div class="flight-frame flight-screen"></div>
     <div class="flight-notes">
       <article><div class="eyebrow">READING THE RESULTS</div><h3>One roof can contain several regions</h3>
         <p>The field notes assume 7 × 13 m per roof group. That rough estimate includes gaps and roof space. The model outlines connected patches of solar pixels. Area and module counts need calibrated imagery.</p>
         <button class="button primary" id="try-drone">Use drone detector</button>
+        <button class="button small" id="flight-weather">Check flight date ↗</button>
       </article>
       <article><div class="eyebrow">SINGLE FLIGHT · ${report.scanned} PHOTOS</div><h3>What the test covers</h3>
         <p>Six images trained the test model. The final model used all eight marked images. Both used a 0.50 threshold. At matching scale, the drone model found ${percent(average('holdout', 'recall'))} of traced pixels versus ${percent(average('matched', 'recall'))} for aerial. Precision fell from ${percent(average('matched', 'precision'))} to ${percent(average('holdout', 'precision'))}. Image resizing and polygon tracing can change live results slightly. Overlapping frames can repeat the same roofs. Review each frame separately.</p>
@@ -110,6 +114,7 @@ export function mountFlight(page, useDetector) {
   el('#trace-visible').onchange = e => el('#flight-trace').style.display = e.target.checked ? '' : 'none';
   el('#ai-visible').onchange = e => el('#flight-ai').style.display = e.target.checked ? '' : 'none';
   el('#try-drone').onclick = useDetector;
+  el('#flight-weather').onclick = checkDate;
   el('#attach-frame').onclick = () => photo ? resetPhoto() : el('#flight-file').click();
   el('#flight-file').onchange = async e => {
     const file = e.target.files[0];
@@ -130,6 +135,14 @@ export function mountFlight(page, useDetector) {
       if (token === version) status('Cannot verify this photo. Use the HTTPS site or localhost.');
     }
   };
+  mountScreen(el('.flight-screen'), flightScreen, frame => {
+    const button = el('[data-frame="' + frame + '"]');
+    button.click();
+    mode = 'refit';
+    renderFrame();
+    button.focus({ preventScroll:true });
+    el('.flight-nav').scrollIntoView({ block:'start' });
+  });
   renderFrame();
   resetPhoto();
   el('#attach-frame').disabled = true;
