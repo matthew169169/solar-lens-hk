@@ -1,0 +1,9 @@
+# Reproduction environment, Python 3.12 on macOS arm64
+numpy==2.5.4
+opencv-python==5.0.0.93
+torch==2.14.1
+onnx==1.23.2
+onnxruntime==1.31.0
+Pillow==13.0.0
+pyproj==3.8.0
+rasterio==1.5.2

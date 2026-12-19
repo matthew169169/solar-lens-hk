@@ -1,0 +1,228 @@
+{
+  "frames": [
+    {
+      "frame": "464",
+      "groups": 3,
+      "baseline": {
+        "regions": 26,
+        "coverage": 5.231,
+        "precision": 0.7414,
+        "recall": 0.9666,
+        "iou": 0.7229
+      },
+      "matched": {
+        "regions": 10,
+        "coverage": 4.672,
+        "precision": 0.8448,
+        "recall": 0.9837,
+        "iou": 0.8332
+      },
+      "refit": {
+        "regions": 12,
+        "coverage": 4.476,
+        "precision": 0.8722,
+        "recall": 0.973,
+        "iou": 0.8516
+      },
+      "tracedCoverage": 4.012
+    },
+    {
+      "frame": "469",
+      "groups": 11,
+      "baseline": {
+        "regions": 47,
+        "coverage": 2.784,
+        "precision": 0.6453,
+        "recall": 0.7122,
+        "iou": 0.5118
+      },
+      "matched": {
+        "regions": 24,
+        "coverage": 2.474,
+        "precision": 0.8325,
+        "recall": 0.8164,
+        "iou": 0.7012
+      },
+      "refit": {
+        "regions": 39,
+        "coverage": 3.462,
+        "precision": 0.6656,
+        "recall": 0.9134,
+        "iou": 0.6261
+      },
+      "tracedCoverage": 2.523
+    },
+    {
+      "frame": "478",
+      "groups": 27,
+      "baseline": {
+        "regions": 79,
+        "coverage": 4.798,
+        "precision": 0.7693,
+        "recall": 0.5419,
+        "iou": 0.4661
+      },
+      "matched": {
+        "regions": 34,
+        "coverage": 6.426,
+        "precision": 0.7274,
+        "recall": 0.6862,
+        "iou": 0.5458
+      },
+      "refit": {
+        "regions": 41,
+        "coverage": 7.929,
+        "precision": 0.7421,
+        "recall": 0.8639,
+        "iou": 0.6644
+      },
+      "tracedCoverage": 6.811
+    },
+    {
+      "frame": "488",
+      "groups": 21,
+      "baseline": {
+        "regions": 89,
+        "coverage": 4.585,
+        "precision": 0.6583,
+        "recall": 0.5784,
+        "iou": 0.4449
+      },
+      "matched": {
+        "regions": 42,
+        "coverage": 5.395,
+        "precision": 0.6487,
+        "recall": 0.6706,
+        "iou": 0.492
+      },
+      "refit": {
+        "regions": 35,
+        "coverage": 5.927,
+        "precision": 0.75,
+        "recall": 0.8519,
+        "iou": 0.6635
+      },
+      "tracedCoverage": 5.219
+    },
+    {
+      "frame": "501",
+      "groups": 13,
+      "baseline": {
+        "regions": 51,
+        "coverage": 3.74,
+        "precision": 0.7766,
+        "recall": 0.7411,
+        "iou": 0.6109
+      },
+      "matched": {
+        "regions": 23,
+        "coverage": 4.328,
+        "precision": 0.7708,
+        "recall": 0.8513,
+        "iou": 0.6793
+      },
+      "holdout": {
+        "regions": 24,
+        "coverage": 4.388,
+        "precision": 0.7884,
+        "recall": 0.8827,
+        "iou": 0.7136
+      },
+      "refit": {
+        "regions": 20,
+        "coverage": 4.133,
+        "precision": 0.8422,
+        "recall": 0.8882,
+        "iou": 0.7615
+      },
+      "tracedCoverage": 3.919
+    },
+    {
+      "frame": "510",
+      "groups": 13,
+      "baseline": {
+        "regions": 64,
+        "coverage": 3.486,
+        "precision": 0.7388,
+        "recall": 0.553,
+        "iou": 0.4625
+      },
+      "matched": {
+        "regions": 32,
+        "coverage": 4.62,
+        "precision": 0.768,
+        "recall": 0.7619,
+        "iou": 0.6194
+      },
+      "holdout": {
+        "regions": 26,
+        "coverage": 5.757,
+        "precision": 0.7148,
+        "recall": 0.8837,
+        "iou": 0.6533
+      },
+      "refit": {
+        "regions": 27,
+        "coverage": 5.362,
+        "precision": 0.7617,
+        "recall": 0.8771,
+        "iou": 0.6882
+      },
+      "tracedCoverage": 4.657
+    },
+    {
+      "frame": "542",
+      "groups": 52,
+      "baseline": {
+        "regions": 134,
+        "coverage": 4.077,
+        "precision": 0.6444,
+        "recall": 0.6029,
+        "iou": 0.4524
+      },
+      "matched": {
+        "regions": 62,
+        "coverage": 3.853,
+        "precision": 0.7491,
+        "recall": 0.6623,
+        "iou": 0.5421
+      },
+      "refit": {
+        "regions": 51,
+        "coverage": 4.467,
+        "precision": 0.7246,
+        "recall": 0.7428,
+        "iou": 0.5793
+      },
+      "tracedCoverage": 4.358
+    },
+    {
+      "frame": "577",
+      "groups": 53,
+      "baseline": {
+        "regions": 138,
+        "coverage": 3.963,
+        "precision": 0.6612,
+        "recall": 0.4853,
+        "iou": 0.3887
+      },
+      "matched": {
+        "regions": 56,
+        "coverage": 4.097,
+        "precision": 0.6873,
+        "recall": 0.5215,
+        "iou": 0.4215
+      },
+      "refit": {
+        "regions": 66,
+        "coverage": 5.281,
+        "precision": 0.6742,
+        "recall": 0.6595,
+        "iou": 0.5001
+      },
+      "tracedCoverage": 5.399
+    }
+  ],
+  "scanned": 114,
+  "modelSha256": "a075e0480f2d56659f164ba67266d81abbe0023e08f9cc0756c59c8ce7fb41c7"
+}

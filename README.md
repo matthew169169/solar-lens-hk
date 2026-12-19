@@ -2,6 +2,16 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Hong Lok Yuen drone analysis · v2.4
+
+Open [Flight check](https://matthew169169.github.io/solar-lens-hk/#flight) to explore eight marked frames from 12 November 2026. Choose a frame and compare the traced and predicted outlines. You can attach the matching original JPEG on your device. The viewer verifies the file locally and clears the photo when switching frames.
+
+In **Comparison**, choose **Drone · HLY v1** before uploading an overhead drone photo. This switches the threshold to 0.50. Choose **Aerial · YOLOv8s** for the original aerial survey workflow. Switching models does not overwrite results until you scan. Drone scans use a maximum long edge of 1,536 pixels. JPEG capture dates are read when available. Without a reliable scale the app reports image coverage and withholds metric area. Review connected regions individually before drawing conclusions about module counts.
+
+The new model was trained from scratch on 210 approximate outlines across eight frames. A separate six-frame fit scored 68.3% mean mask IoU on two held-out images. The aerial model reached 64.9% with matched preprocessing and 53.7% at native resolution. These checks cover one flight. The final eight-frame model still needs independent evaluation.
+
+See the [training report, limitations and project plan](research/hly/README.md), [114 flight results](research/hly/flight.csv) and [31 aerial screens](research/hly/aerial.csv). The 11 original public studies remain available. Private flight photographs and GPS tracks stay outside the repository.
+
 ## GitHub Pages
 
 Public website: **https://matthew169169.github.io/solar-lens-hk/**. Source: **https://github.com/matthew169169/solar-lens-hk**. The separate Sites deployment retains its private access settings.
@@ -25,7 +35,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs 43 measurement, inference-decoder, scan-identity, import, persistence and library-policy tests. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The included ONNX model is loaded on demand.
+`npm test` runs 53 measurement, inference-decoder, scan-identity, import, persistence and library-policy tests. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
 
 ## Features
 
@@ -35,7 +45,7 @@ npm run dev
 - Separate older/newer images, editable dates, coverage checks, zoom/pan, native-detail decoding for original uploads, and clickable outlines.
 - Manual count overrides, per-area tilt/module dimensions and review notes, candidate exclusion/restoration, missed-area tracing and review status.
 - Bulk review, exclusion and restoration, with a 20-step Undo/Redo history for reviews, outlines, calibration, measurement settings and completed detection runs. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z work outside text fields and dialogs. History is cleared on study/photo replacement and does not survive reload.
-- Estimated tile workload before scanning, and source, working resolution, elapsed time and timestamp after a scan. Reversed photo years and substantially mismatched scan resolutions withhold comparison deltas.
+- Estimated tile workload before scanning, and source, working resolution, elapsed time and timestamp after a scan. Reversed photo dates, mismatched detectors or thresholds, and substantially different scan resolutions withhold comparison deltas.
 - Whole-library backup/restore, validated imports, immediate queued autosaves and retry after a failed save. Matching originals can be reattached without losing reviews or automatically rescanning.
 - Net plan-view area, tilt-adjusted panel-face area, and individually labelled area-based module-count estimates.
 - Hong Kong 1980 Grid (EPSG:2326), EPSG:3857, EPSG:4326 and WGS84 UTM coordinates; location export to WGS84. Geographic degrees are never interpreted as square metres. Web Mercator area uses a local latitude scale correction.
@@ -88,7 +98,7 @@ Python asset tools require `ultralytics`, `torch`, `opencv-python`, `rasterio`, 
 
 Model: [finloop/yolov8s-seg-solar-panels](https://huggingface.co/finloop/yolov8s-seg-solar-panels), whose model card declares MIT. The card links its solar segmentation training dataset. The YOLO software used to export/prepare assets is [Ultralytics](https://github.com/ultralytics/ultralytics), under AGPL-3.0; the application source is distributed under AGPL-3.0-or-later. Third-party components and imagery retain their own terms. No ownership of the supplied aerial photographs is asserted.
 
-The bundled model uses fixed RGB `[1,3,640,640]` input, `/255` normalization, 114-grey padding, ONNX opset 17 and no embedded NMS. Large weights use half-precision storage followed by Cast to float32; inference activations remain float32. This keeps the file under the hosting asset limit. Its hash and byte size are in `public/models/manifest.json`. The offline demo was generated from the original checkpoint, so small numerical differences from browser outputs are expected; working resolution can also differ.
+The aerial model uses fixed RGB `[1,3,640,640]` input, `/255` normalization, 114-grey padding, ONNX opset 17 and no embedded NMS. Large weights use half-precision storage followed by Cast to float32; inference activations remain float32. This keeps the file under the hosting asset limit. Its hash and byte size are in `public/models/manifest.json`. The offline demo was generated from the original checkpoint, so small numerical differences from browser outputs are expected; working resolution can also differ.
 
 The browser decodes YOLO segmentation outputs, performs NMS, unions thresholded masks, clips them to tile cores and merges polygons. Confidence is a model score, not a calibrated probability of correctness. Merged polygon confidence is intentionally null.
 

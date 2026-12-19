@@ -10,7 +10,7 @@ const repository = process.argv[2] || config.repository;
 if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) throw new Error('Expected owner/repository.');
 if (!existsSync('dist/index.html')) throw new Error('Run npm run build before deployment.');
 const run = (command, args, cwd = process.cwd(), allowFailure = false, input) => {
-  const r = spawnSync(command, args, { cwd, encoding: 'utf8', input, maxBuffer: 20 * 1024 * 1024 });
+  const r = spawnSync(command, args, { cwd, encoding: 'utf8', input, env: { ...process.env, COPYFILE_DISABLE: '1' }, maxBuffer: 20 * 1024 * 1024 });
   if (!allowFailure && r.status !== 0) throw new Error((r.stderr || r.stdout || r.error?.message || `${command} failed`).trim());
   return r;
 };
@@ -32,10 +32,13 @@ try {
   // private hosting identity and research archive; approved app demo assets stay.
   const tracked = run('git', ['ls-files', '-z']).stdout.split('\0').filter(Boolean);
   for (const file of tracked) {
-    if (file.startsWith('research/') || file.startsWith('.openai/') || file.startsWith('.github/')) continue;
+    if ((file.startsWith('research/') && !file.startsWith('research/hly/')) || file.startsWith('.openai/') || file.startsWith('.github/')) continue;
     cpSync(path.resolve(file), path.join(temporary, file), { recursive: true });
   }
-  cpSync(path.resolve('dist'), path.join(temporary, 'docs'), { recursive: true });
+  cpSync(path.resolve('dist'), path.join(temporary, 'docs'), {
+    recursive: true,
+    filter: p => !path.basename(p).startsWith('._') && path.basename(p) !== '.DS_Store'
+  });
   writeFileSync(path.join(temporary, 'docs/.nojekyll'), '');
   const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
   writeFileSync(path.join(temporary, 'docs/deployment.json'), JSON.stringify({ repository, source_commit: sha, generated_at: new Date().toISOString() }, null, 2));

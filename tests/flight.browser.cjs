@@ -1,0 +1,102 @@
+// Optional end-to-end check. Run from the repository root with Playwright and
+// Chrome installed, after npm run build. Only the dist directory is served.
+const { chromium } = require('playwright');
+const { strict: assert } = require('node:assert');
+const { createServer } = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const photos = process.argv[2];
+if (!photos) throw Error('Pass the HLY JPEG directory as the first argument.');
+const report = JSON.parse(fs.readFileSync('research/hly/results.json'));
+const root = path.resolve('dist');
+const types = { '.js':'application/javascript', '.mjs':'application/javascript',
+  '.html':'text/html', '.json':'application/json', '.css':'text/css', '.wasm':'application/wasm',
+  '.jpg':'image/jpeg', '.svg':'image/svg+xml' };
+
+const server = createServer((req, res) => {
+  const pathname = new URL(req.url, 'http://localhost').pathname.replace(/^\/solar-lens-hk\//, '');
+  const file = path.resolve(root, pathname || 'index.html');
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404).end();
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+
+server.listen(0, '127.0.0.1', async () => {
+  let browser;
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port + '/solar-lens-hk/';
+    browser = await chromium.launch({ channel:'chrome', headless:true });
+    const page = await browser.newPage({ viewport:{width:1380, height:940} });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('response', r => { if (r.status() >= 400) errors.push([r.url(), r.status()]); });
+    await page.route('**/*', route => route.request().url().startsWith(base) ? route.continue() : route.abort());
+    const photo = n => path.resolve(photos, 'DJI_0' + n + '.JPG');
+    const checkWidth = async () => assert(await page.evaluate(() =>
+      document.documentElement.scrollWidth <= window.innerWidth + 1));
+
+    await page.goto(base + '#flight');
+    await page.waitForSelector('#flight-ai[d]');
+    await checkWidth();
+    await page.setInputFiles('#flight-file', photo(464));
+    await page.getByText('Photo mismatch.', { exact:false }).waitFor();
+    await page.click('[data-frame="464"]');
+    await page.setInputFiles('#flight-file', photo(464));
+    await page.waitForSelector('#flight-photo[href]');
+    for (const mode of ['baseline', 'matched', 'refit']) await page.selectOption('#flight-model', mode);
+    await page.uncheck('#ai-visible');
+    await page.check('#ai-visible');
+    await page.setViewportSize({width:375, height:850});
+    await checkWidth();
+    await page.click('[data-frame="510"]');
+    assert.equal(await page.locator('#flight-photo').getAttribute('href'), null);
+    await page.setViewportSize({width:1380, height:940});
+    await page.click('#try-drone');
+    assert.equal(await page.inputValue('#detector'), 'drone');
+    await page.click('#new-study');
+    await page.fill('#new-study-name', 'Drone check');
+    await page.click('#start-study');
+    for (const {frame, refit} of report.frames) {
+      await page.locator('[data-upload="1"]').first().setInputFiles(photo(frame));
+      await page.waitForFunction(n => {
+        const text = s => document.querySelector(s).textContent;
+        return !document.querySelector('#error-panel').hidden ||
+          (text('#scan-details-content').includes('hly-v1') && text('#results-for').includes('0'+n+'.JPG')
+            && !document.querySelector('#run-detection').disabled);
+      }, frame);
+      if (await page.isVisible('#error-panel')) throw Error(await page.innerText('#error'));
+      assert.equal(await page.inputValue('[data-date="1"]'), '2026-11-12');
+      const coverage = parseFloat(await page.locator('.metric-value').nth(1).innerText());
+      const regions = await page.locator('[data-feature]').count();
+      console.log(frame, regions, coverage, refit.coverage);
+      // Browser canvas interpolation can shift small mask edges relative to OpenCV.
+      assert.ok(Math.abs(coverage - refit.coverage) < .5, 'Large coverage difference on ' + frame);
+      assert.ok(regions > 0);
+    }
+    await page.click('#export-open');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export-project')]);
+    const data = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
+    assert.equal(data.settings.detector, 'drone');
+    assert.equal(data.images[1].run.tiles, 6);
+    assert.ok(data.images[1].features.length);
+    await page.keyboard.press('Escape');
+    await page.click('#undo');
+    await page.click('#redo');
+    await page.setViewportSize({width:375, height:850});
+    await checkWidth();
+    await page.click('[data-tab="studies"]');
+    await page.waitForSelector('.study-card');
+    assert.equal(await page.locator('.study-card').count(), 11);
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    if (browser) await browser.close();
+    server.close();
+  }
+});

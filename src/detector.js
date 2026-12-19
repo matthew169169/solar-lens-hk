@@ -2,8 +2,9 @@ import clipping from 'polygon-clipping';
 import { canvas } from './imagery.js';
 import { polygonArea, pixelAreaM2 } from './geometry.js';
 import { scanWorkload } from './scan-plan.js';
+import { modelFor } from './models.js';
 
-let worker, ready, nextId = 0, generation = 0;
+let worker, ready, loadedDetector, nextId = 0, generation = 0;
 const pending = new Map();
 function call(message, transfer = []) {
   if (!worker) {
@@ -24,9 +25,12 @@ export async function detect(image, options, onProgress) {
   const runGeneration = generation;
   const checkCancelled = () => { if (generation !== runGeneration) throw new Error('Detection cancelled.'); };
   if (!image.read) throw new Error('The current photograph is not readable. Reattach its original file.');
-  onProgress(0, 'Loading solar detector…');
-  if (!ready) {
-    const loading = call({ type: 'load', base: new URL(import.meta.env.BASE_URL, location.href).href });
+  const detector = options.detector ?? 'aerial';
+  const model = modelFor(options);
+  onProgress(0, 'Loading ' + model.label + '…');
+  if (!ready || loadedDetector !== detector) {
+    loadedDetector = detector;
+    const loading = call({ type: 'load', detector, base: new URL(import.meta.env.BASE_URL, location.href).href });
     ready = loading;
     loading.catch(() => { if (ready === loading) ready = null; });
   }
@@ -52,7 +56,7 @@ export async function detect(image, options, onProgress) {
     ctx.fillStyle = 'rgb(114,114,114)'; ctx.fillRect(0, 0, 640, 640); ctx.drawImage(tile, 0, 0);
     tile.width = 0; tile.height = 0;
     const pixels = ctx.getImageData(0, 0, 640, 640).data.buffer;
-    const result = await call({ type: 'infer', pixels, threshold: Number(options.threshold) }, [pixels]);
+    const result = await call({ type: 'infer', detector, pixels, threshold: Number(options.threshold) }, [pixels]);
     const xmax = Math.min(width, corex + stride), ymax = Math.min(height, corey + stride);
     const core = [[[corex, corey], [xmax, corey], [xmax, ymax], [corex, ymax], [corex, corey]]];
     for (const poly of result.polygons) {
@@ -60,7 +64,7 @@ export async function detect(image, options, onProgress) {
       const clipped = clipping.intersection(transformed, core);
       for (const p of clipped) if (polygonArea(p) > 0) polys.push(p);
     }
-    onProgress(++done / total, `Scanning ${image.name} · tile ${done} of ${total}`);
+    onProgress(.98 * ++done / total, `Scanning ${image.name} · tile ${done} of ${total}`);
     // Let uploads, cancellation and progress paint between tile reads.
     await new Promise(resolve => setTimeout(resolve, 0));
   }
@@ -75,7 +79,7 @@ export async function detect(image, options, onProgress) {
   }
   checkCancelled();
   padded.width = 0; padded.height = 0;
-  const minPixels = areaFactor ? .3 / areaFactor : 12;
-  const features = merged.filter(r => polygonArea(r) >= minPixels).map((rings, i) => ({ id: `A${String(i + 1).padStart(3, '0')}`, rings, score: null, count: null, reviewed: false, excluded: false, method: 'YOLOv8s solar segmentation, tiled mask union' }));
-  return { features, run: { model: 'finloop/yolov8s-seg-solar-panels', image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
+  const minPixels = detector === 'drone' ? 100 * scale * scale : areaFactor ? .3 / areaFactor : 12;
+  const features = merged.filter(r => polygonArea(r) >= minPixels).map((rings, i) => ({ id: `A${String(i + 1).padStart(3, '0')}`, rings, score: null, count: null, reviewed: false, excluded: false, method: model.method }));
+  return { features, run: { model: model.id, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
 }

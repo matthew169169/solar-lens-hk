@@ -62,6 +62,7 @@ export function summary(image, settings) {
   const measured = active.map(f => measure(f, image.meta, settings));
   return {
     arrays: active.length,
+    coverage: 100 * active.reduce((sum, feature) => sum + polygonArea(feature.rings), 0) / (image.meta.width * image.meta.height),
     count: measured.some(m => m.count == null) ? null : measured.reduce((s, m) => s + m.count, 0),
     estimated: measured.some(m => m.estimated),
     plan: pixelAreaM2(image.meta) == null ? null : measured.reduce((s, m) => s + m.plan, 0),
@@ -99,6 +100,7 @@ export function geojson(images, settings) {
         plan_area_m2: m.plan, face_area_m2: m.face,
         assumed_tilt_deg: m.tilt, module_face_area_m2: m.moduleArea,
         reviewed: f.reviewed, review_note: f.note || '', confidence: f.score ?? null, method: f.method || 'AI segmentation',
+        scan_model: image.run?.model ?? null, threshold: image.run?.confidenceThreshold ?? null,
         image_source: image.run?.source || image.run?.inferenceEngine || null,
         working_gsd_m: image.run?.workingGsdM ?? null, scan_timestamp: image.run?.timestamp || null,
       } });

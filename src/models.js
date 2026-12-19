@@ -1,0 +1,23 @@
+// Fixed identifiers keep saved scan results independent of future UI defaults.
+export const MODELS = {
+  aerial: { id: 'finloop/yolov8s-seg-solar-panels', label: 'Aerial · YOLOv8s', file: 'solar.onnx',
+    threshold: '.35', method: 'YOLOv8s solar segmentation, tiled mask union' },
+  drone: { id: 'solar-lens/hly-v1', label: 'Drone · HLY v1', file: 'hly-v1.onnx',
+    threshold: '.50', method: 'HLY v1 drone segmentation, tiled mask union' },
+};
+
+export function modelFor(settings) {
+  const key = settings.detector ?? 'aerial';
+  if (!Object.hasOwn(MODELS, key)) throw new Error('Unknown solar detector.');
+  return MODELS[key];
+}
+
+export function comparisonWarning(images) {
+  const [a, b] = images.map(image => image?.run);
+  if (a?.model && b?.model && a.model !== b.model) return 'Different detectors. Rescan both photos with the same model to compare.';
+  if (a?.confidenceThreshold != null && b?.confidenceThreshold != null &&
+      Number(a.confidenceThreshold) !== Number(b.confidenceThreshold)) {
+    return 'Detection thresholds differ. Rescan both photos at the same threshold to compare.';
+  }
+  return '';
+}

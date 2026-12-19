@@ -1,4 +1,6 @@
 import './style.css';
+import { MODELS, comparisonWarning } from './models.js';
+import { mountFlight } from './flight.js';
 import { layout } from './layout.js';
 import { calibrate } from './calibration.js';
 import { projectSettings, libraryGeojson } from './library.js';
@@ -35,7 +37,7 @@ const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" f
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const formatters = new Map();
 const number = (v, digits = 0) => { if(v == null || !Number.isFinite(v))return '—';if(!formatters.has(digits))formatters.set(digits,new Intl.NumberFormat('en',{maximumFractionDigits:digits}));return formatters.get(digits).format(v); };
-const state = { title: 'Hong Kong solar survey', images: [null, null], settings: { tilt: '0', moduleArea: '2.2', threshold: '.35', gsd: '.10' }, tab: 'overview', active: 1, selected: null, overlay: true, tool: 'select', drawing: [], busy: false, progress: 0, status: '', views: [null, null], manifest: [], filter: 'all' };
+const state = { title: 'Hong Kong solar survey', images: [null, null], settings: normalizeSettings(), tab: 'overview', active: 1, selected: null, overlay: true, tool: 'select', drawing: [], busy: false, progress: 0, status: '', views: [null, null], manifest: [], filter: 'all' };
 Object.assign(state, { projectId: crypto.randomUUID(), projects: [], loading: [false, false], areaSearch: '', areaSort: 'id', page: 0, studySearch: '', studySource: 'all', studySort: 'name', sync: true, mapPeriod: '1' });
 Object.assign(state, { saveMode: 'trial', removed: [], initializing: true, libraryBusy: false });
 let leaflet, leafletLoading, toastTimer, workspaceEpoch=0;
@@ -89,7 +91,7 @@ function editImage(label,image,changes){
 function releaseWorkspace(){for(let i=0;i<2;i++){clearTimeout(detailTimers[i]);detailVersion[i]++;}for(const im of state.images)releaseImage(im);history.clear();state.areaSelection.clear();}
 function resetReviewFilters() { state.areaSelection.clear();state.filter='all';state.areaSearch='';state.page=0;$('#review-filter').value='all';$('#area-search').value=''; }
 function restore(data) {
-  validateProject(data);const settings=normalizeSettings(data.settings,state.settings);
+  validateProject(data);const settings=normalizeSettings(data.settings);
   releaseWorkspace();resetReviewFilters();workspaceEpoch++;
   state.images=restoreImages(data.images);state.settings=settings;state.updatedAt=data.updatedAt;
   state.active=(data.active===0||data.active===1)&&data.images[data.active]?data.active:data.images[1]?1:0;
@@ -99,7 +101,7 @@ function restore(data) {
   state.saveMode=shouldStoreStudy(data)?'saved':'trial';
   state.views=[null,null];state.selected=null;state.tool='select';state.drawing=[];syncInputs();render();
 }
-function syncInputs() { $('#study-title').value = state.title; $('#tilt').value = state.settings.tilt; $('#module-area').value = state.settings.moduleArea; $('#threshold').value = state.settings.threshold; $('#gsd').value = state.settings.gsd; }
+function syncInputs() { $('#detector').value = state.settings.detector; $('#study-title').value = state.title; $('#tilt').value = state.settings.tilt; $('#module-area').value = state.settings.moduleArea; $('#threshold').value = state.settings.threshold; $('#gsd').value = state.settings.gsd; }
 function download(data, name, type = 'application/json') { const url = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 3000); }
 function displayCount(s) { return !s ? '—' : `${s.estimated && s.count != null ? '≈ ' : ''}${number(s.count)}`; }
 function delta(a, b, digits = 0) { if (a == null || b == null) return 'Awaiting both results'; const v = b - a; return `${v >= 0 ? '+' : '−'}${number(Math.abs(v), digits)} since older photo`; }
@@ -111,15 +113,17 @@ function renderMetrics() {
   const other = state.active === 0 ? 'Newer' : 'Older', current = state.images[state.active];
   const coverage = compareCoverage(state.images[0]?.meta, state.images[1]?.meta);
   const {reversed,mixedResolution}=comparisonQuality(state.images);
-  const comparable=coverage.ok&&!reversed&&!mixedResolution;
-  const comparisonNote=reversed?'Photo dates appear reversed; correct their assignment.':mixedResolution?'Scan resolutions differ. Rescan at comparable detail before comparing.':coverage.message;
+  const mismatch = comparisonWarning(state.images);
+  const comparable=coverage.ok&&!reversed&&!mixedResolution&&!mismatch;
+  const comparisonNote=reversed?'Photo dates appear reversed; correct their assignment.':mixedResolution?'Scan resolutions differ. Rescan at comparable detail before comparing.':mismatch||coverage.message;
+  const unscaled = now && pixelAreaM2(current.meta) == null;
   const change = comparable ? delta(older?.count, newer?.count) : state.images.filter(Boolean).length===1?'Single-photo scan':coverage.ok?'Comparison needs checking':'Match coverage to compare';
   const areaChange = comparable ? delta(older?.plan, newer?.plan, 1) : state.images.filter(Boolean).length===1?'Single-photo scan':coverage.ok?'Comparison needs checking':'Match coverage to compare';
   $('#metrics').innerHTML = `
   <article class="metric-card"><div class="metric-top"><span>${now?.estimated === false && now?.arrays ? 'Counted panels' : 'Estimated panels'}</span>${icon('grid')}</div><div class="metric-value">${displayCount(now)}</div><div class="metric-compare"><span class="metric-change">${esc(change)}</span><span>${other}: ${displayCount(old)}</span></div></article>
-  <article class="metric-card"><div class="metric-top"><span>Panel footprint</span>${icon('layers')}</div><div class="metric-value">${number(now?.plan, 1)} <small>m²</small></div><div class="metric-compare"><span class="metric-change">${esc(areaChange)}</span><span>${other}: ${number(old?.plan, 1)} m²</span></div></article>
+  <article class="metric-card"><div class="metric-top"><span>${unscaled ? 'Image coverage' : 'Panel footprint'}</span>${icon('layers')}</div><div class="metric-value">${unscaled ? number(now.coverage, 2) : number(now?.plan, 1)} <small>${unscaled ? '%' : 'm²'}</small></div><div class="metric-compare">${unscaled ? '<span>Included pixels · scale unknown</span>' : `<span class="metric-change">${esc(areaChange)}</span><span>${other}: ${number(old?.plan, 1)} m²</span>`}</div></article>
   <article class="metric-card"><div class="metric-top"><span>Panel surface area</span>${icon('sun')}</div><div class="metric-value">${number(now?.face, 1)} <small>m²</small></div><div class="metric-compare"><span>${state.settings.tilt === '' ? 'Tilt needed to calculate' : `Study tilt: ${esc(state.settings.tilt)}° · area overrides apply`}</span><span>${other}: ${number(old?.face, 1)} m²</span></div></article>
-  <article class="metric-card dark"><div class="metric-top"><span>Solar areas mapped</span>${icon('pin')}</div><div class="metric-value">${number(now?.arrays)}</div><div class="metric-compare"><span><i class="live-dot"></i> ${number(now?.reviewed || 0)} reviewed</span><span>${state.images.filter(Boolean).length===1?'Current':state.active === 0 ? 'Older' : 'Newer'} photo</span></div></article>`;
+  <article class="metric-card dark"><div class="metric-top"><span>Connected regions</span>${icon('pin')}</div><div class="metric-value">${number(now?.arrays)}</div><div class="metric-compare"><span><i class="live-dot"></i> ${number(now?.reviewed || 0)} reviewed</span><span>${state.images.filter(Boolean).length===1?'Current':state.active === 0 ? 'Older' : 'Newer'} photo</span></div></article>`;
   $('#workspace-status').textContent=state.busy?'DETECTION RUNNING':!now?'READY TO SCAN':!now.arrays?'NO CANDIDATES · CHECK FOR MISSED PANELS':now.reviewed===now.arrays?'ALL INCLUDED AREAS REVIEWED':'AI CANDIDATES · REVIEW REQUIRED';
   $('#sync-views').disabled = !coverage.ok;
   $('#coverage-note').textContent = state.images.filter(Boolean).length === 1 ? 'One photo loaded. Scan it directly; add another date to compare change.' : comparisonNote;
@@ -134,11 +138,22 @@ function renderMetrics() {
   $('#scan-source').textContent = current ? current.read ? 'Original attached · scans this photo locally' : 'Saved preview · scans this photo at preview resolution. Reattach the original for full detail.' : 'Your uploaded photo stays selected during detection.';
   const preview=current?.previewSize|| (current ? previewDimensions(current.meta.width,current.meta.height):null);
   const estimate=current?scanWorkload(current.meta,state.settings,current.read?1:Math.max(current.meta.width/preview.width,current.meta.height/preview.height,1)):null;
+  const drone = state.settings.detector === 'drone';
+  $('#detector').disabled = state.busy;
+  $('#threshold-help').textContent = drone ? 'Pixel mask cutoff · default 0.50' : 'Box score cutoff · default 0.35';
+  $('#gsd-help').textContent = drone ? 'Drone uses up to 1,536 px per long edge' : 'Balances detail and processing time';
   $('#scan-estimate').textContent=estimate?`Estimated workload: ${number(estimate.tiles)} tiles${estimate.workingGsdM?` · ${number(estimate.workingGsdM,3)} m/pixel`:' · image scale unknown'}. Processing time depends on photo size and this device.`:'';
+  if (drone) $('#scan-estimate').textContent += ' Experimental drone model for overhead roof photos. Long edge capped at 1,536 px.';
   const run=current?.run;
+  if (now) {
+    const coverageText = unscaled ? 'Image scale unknown' : number(now.coverage, 2) + '% of image pixels included';
+    const guidance = unscaled ? ' · Area needs a calibrated orthophoto' : '';
+    $('#results-for').textContent += ' · ' + coverageText + guidance;
+  }
   $('#scan-details').hidden=!run;
-  $('#scan-details-content').textContent=run?`${run.source||run.inferenceEngine||'Saved AI results'} · ${number(run.tiles)} tiles${run.elapsedSeconds!=null?` · ${number(run.elapsedSeconds,2)} seconds`:''} · confidence threshold ${run.confidenceThreshold??'—'}${run.workingGsdM?` · ${number(run.workingGsdM,3)} m/pixel`:''} · ${run.timestamp?new Date(run.timestamp).toLocaleString():'Date not recorded'}`:'';
+  $('#scan-details-content').textContent=run?`${run.model || 'Detector unknown'} · ${run.source||run.inferenceEngine||'Saved AI results'} · ${number(run.tiles)} tiles${run.elapsedSeconds!=null?` · ${number(run.elapsedSeconds,2)} seconds`:''} · threshold ${run.confidenceThreshold??'—'}${run.workingGsdM?` · ${number(run.workingGsdM,3)} m/pixel`:''} · ${run.timestamp?new Date(run.timestamp).toLocaleString():'Date not recorded'}`:'';
   document.querySelectorAll('#settings-section input,#settings-section select').forEach(el=>el.disabled=state.busy);
+  $('#gsd').disabled = state.busy || drone;
   $('#draw-area').disabled=state.busy;
   $('#period-tabs').querySelectorAll('button').forEach(b=>b.disabled=state.busy||!state.images[Number(b.dataset.period)]);
   updateHistory();
@@ -187,9 +202,15 @@ function updateBulkControls(){
 }
 function render() { renderMetrics(); renderImages(); renderInventory(); if (state.tab === 'map') renderMap(state.mapPeriod).catch(e=>error(e.message)); }
 function setTab(tab) {
-  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
+  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], flight:['Flight check','Hong Lok Yuen','12 November 2026 · Compare the marked roofs with two detectors, frame by frame.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
   const title=titles[tab]; $('#page-label').textContent=title[0]; $('#page-title').textContent=title[1]; $('#page-description').textContent=title[2]; $('.heading-actions').hidden=tab!=='overview';
-  state.tab = tab; document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab)); for (const name of ['overview', 'studies', 'map', 'method']) $(`#${name}-page`).hidden = name !== tab; if (tab === 'map') setTimeout(()=>renderMap(state.mapPeriod).catch(e=>error(e.message)), 0); if (tab === 'studies') renderStudies(); }
+  state.tab = tab;
+  $('#export-open').hidden = tab === 'flight';
+  if (tab === 'flight') loadFlight();
+  const hash = tab === 'flight' ? '#flight' : '';
+  if (locationHashIsFlight() || hash) window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+  if (tab !== 'overview') $('#toast').hidden = true;
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab)); for (const name of ['overview', 'studies', 'map', 'flight', 'method']) $(`#${name}-page`).hidden = name !== tab; if (tab === 'map') setTimeout(()=>renderMap(state.mapPeriod).catch(e=>error(e.message)), 0); if (tab === 'studies') renderStudies(); }
 function svgPoint(svg, event) { const p = svg.createSVGPoint(); p.x = event.clientX; p.y = event.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y]; }
 function refreshView(index) {
   if (state.sync && compareCoverage(state.images[0]?.meta,state.images[1]?.meta).ok) { const other=1-index, m=state.images[index].meta, o=state.images[other].meta; const v=viewBox(index); state.views[other]=[v[0]/m.width*o.width,v[1]/m.height*o.height,v[2]/m.width*o.width,v[3]/m.height*o.height]; const otherSvg=$(`[data-svg="${other}"]`); if(otherSvg)otherSvg.setAttribute('viewBox',state.views[other].join(' ')); updateDetail(other); }
@@ -232,7 +253,7 @@ async function loadUpload(file,index) {
       state.projectId=crypto.randomUUID();state.datasetId=null;state.saveMode='trial';state.title='New photo study';$('#site-select').value='';syncInputs();
     }
     if(reattach){im.features=existing.features;im.analyzed=existing.analyzed;im.run=existing.run;im.date=existing.date;im.meta={...existing.meta,original:true};}
-    releaseImage(existing);history.clear();state.areaSelection.clear();loadedImage=reattach?null:im;state.images[index]=im;state.views[index]=null;state.active=index;state.selected=null;state.page=0;
+    releaseImage(existing);history.clear();state.tool='select';state.drawing=[];state.areaSelection.clear();loadedImage=reattach?null:im;state.images[index]=im;state.views[index]=null;state.active=index;state.mapPeriod=String(index);state.selected=null;state.page=0;
     toast(reattach?'Original reattached. Reviews are preserved; use Detect current photo to rescan.':'Photo ready. Check the date, scale and location, then run detection.');
   } catch(e){if(token===uploadVersions[index])error(`Could not read the photograph: ${e.message}`);}
   finally{if(token===uploadVersions[index]){state.loading[index]=false;render();save();if(loadedImage && loadedImage===state.images[index] && $('#auto-detect').checked){autoScans.set(index,state.images[index]);drainAutoScans();}}}
@@ -244,7 +265,7 @@ function bindImages() {
     card.ondragover=e=>{e.preventDefault();if(!state.busy)card.classList.add('drag-over');};card.ondragleave=()=>card.classList.remove('drag-over');
     card.ondrop=e=>{e.preventDefault();card.classList.remove('drag-over');loadUpload(e.dataTransfer.files[0],Number(card.dataset.drop));};
   });
-  document.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{if(state.busy)return;const i=Number(button.dataset.remove);workspaceEpoch++;releaseImage(state.images[i]);history.clear();uploadVersions[i]++;state.loading[i]=false;state.images[i]=null;state.views[i]=null;if(state.active===i&&state.images[1-i])state.active=1-i;render();save();});
+  document.querySelectorAll('[data-remove]').forEach(button=>button.onclick=()=>{if(state.busy)return;const i=Number(button.dataset.remove);workspaceEpoch++;releaseImage(state.images[i]);history.clear();uploadVersions[i]++;state.loading[i]=false;state.images[i]=null;state.views[i]=null;if(state.active===i&&state.images[1-i])state.active=1-i;state.tool='select';state.drawing=[];state.selected=null;state.mapPeriod=String(state.active);render();save();});
   document.querySelectorAll('[data-date]').forEach(input => input.onchange = () => { const im = state.images[Number(input.dataset.date)]; if (im) { im.date = input.value.slice(0, 80); renderMetrics(); save(); } });
   document.querySelectorAll('[data-georef]').forEach(button => button.onclick = () => openGeoref(Number(button.dataset.georef)));
   document.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { const [i, factor] = b.dataset.zoom.split(','); zoom(Number(i), Number(factor)); });
@@ -328,7 +349,7 @@ async function drainAutoScans() {
 }
 function selectPhoto(index) {
   if(state.busy || !state.images[index])return;
-  state.active=index;state.mapPeriod=String(index);resetReviewFilters();state.selected=null;render();save();
+  state.active=index;state.mapPeriod=String(index);state.tool='select';state.drawing=[];resetReviewFilters();state.selected=null;render();save();
 }
 async function runDetection({index=state.active,scope=$('#scan-scope').value}={}) {
   if (state.busy || state.loading.some(v=>v!==false)) return toast('Wait for the current photo operation to finish.');
@@ -363,6 +384,18 @@ $('#study-title').onchange = e => { workspaceEpoch++;state.title = e.target.valu
 $('#run-detection').onclick = ()=>runDetection();
 $('#scan-target').onchange=e=>selectPhoto(Number(e.target.value));
 $('#scan-scope').onchange=renderMetrics;
+$('#flight-link').onclick=()=>setTab('flight');
+function changeDetector(detector) {
+  if (detector !== state.settings.detector) editSettings({ detector, threshold: MODELS[detector].threshold });
+}
+$('#detector').onchange=e=>changeDetector(e.target.value);
+const loadFlight = mountFlight($('#flight-page'), () => {
+  if (state.busy || state.initializing || state.loading.some(v=>v!==false)) return toast('Finish the current operation first.');
+  changeDetector('drone');
+  setTab('overview');
+  $('#detector').focus();
+  toast('Drone model selected. Add a photo or scan the current one. Existing results stay until a new scan completes.');
+});
 $('#auto-detect').onchange=()=>{if(!$('#auto-detect').checked)autoScans.clear();save();};
 $('#live-sample').onclick = async () => {
   if (state.busy || state.loading.some(v=>v!==false)) return;
@@ -375,6 +408,7 @@ $('#live-sample').onclick = async () => {
       if (!response.ok) throw new Error('Live sample could not be loaded.');
       return openImage(new File([await response.blob()], `HAECO-${year}-sample.tif`, { type: 'image/tiff' }));
     }));
+    state.settings=normalizeSettings({ detector:'aerial', threshold:MODELS.aerial.threshold }, state.settings);
     images[0].meta.georefSource = 'registered older crop · approximate';
     releaseWorkspace();resetReviewFilters();state.images = images; state.projectId=crypto.randomUUID();state.datasetId=null;state.saveMode='trial';state.title = 'HAECO · live detection sample';state.active=1;$('#site-select').value='';autoScans.clear(); state.views = [null, null]; state.selected = null; state.tool = 'select'; state.drawing = [];
     state.sampleLoading=false;state.loading=[false,false];syncInputs(); setTab('overview'); render(); await runDetection({scope:'both'});
@@ -407,8 +441,8 @@ $('#export-open').onclick = () => $('#export-dialog').showModal();
 $('#export-project').onclick = () => { download(JSON.stringify(serialize()), 'solar-lens-project.json'); toast('Project saved. Keep original photos for future detection runs.'); };
 $('#export-geojson').onclick = () => { const data = geojson(state.images, state.settings); if (!data.features.length) return toast('No georeferenced results available to export.'); download(JSON.stringify(data), 'solar-lens-outlines.geojson', 'application/geo+json'); if (data.skipped_unlocated_ids.length) toast(`${data.skipped_unlocated_ids.length} unlocated areas were omitted.`); };
 $('#export-csv').onclick = () => {
-  const rows = [['period', 'image', 'date', 'area_id', 'included', 'reviewed', 'panel_count', 'count_method', 'plan_area_m2', 'face_area_m2', 'assumed_tilt_deg', 'module_face_area_m2', 'latitude', 'longitude', 'method', 'review_note']];
-  state.images.forEach((im, index) => im?.analyzed && im.features.forEach(f => { const m = measure(f, im.meta, state.settings); rows.push([index ? 'newer' : 'older', im.name, im.date, f.id, !f.excluded, !!f.reviewed, m.count, m.estimated ? 'area-based estimate' : 'manual count', m.plan, m.face, m.tilt, m.moduleArea, m.position?.[1], m.position?.[0], f.method, f.note || '']); }));
+  const rows = [['period', 'image', 'date', 'area_id', 'included', 'reviewed', 'panel_count', 'count_method', 'plan_area_m2', 'face_area_m2', 'assumed_tilt_deg', 'module_face_area_m2', 'latitude', 'longitude', 'method', 'review_note', 'model', 'threshold', 'image_source', 'working_gsd_m']];
+  state.images.forEach((im, index) => im?.analyzed && im.features.forEach(f => { const m = measure(f, im.meta, state.settings); rows.push([index ? 'newer' : 'older', im.name, im.date, f.id, !f.excluded, !!f.reviewed, m.count, m.estimated ? 'area-based estimate' : 'manual count', m.plan, m.face, m.tilt, m.moduleArea, m.position?.[1], m.position?.[0], f.method, f.note || '', im.run?.model, im.run?.confidenceThreshold, im.run?.source || im.run?.inferenceEngine, im.run?.workingGsdM]); }));
   if (rows.length === 1) return toast('Run detection or draw an area before exporting.'); download(rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'solar-lens-measurements.csv', 'text/csv;charset=utf-8');
 };
 $('#import-project').onclick = () => { if (!state.busy && !state.loading.some(v=>v!==false)) $('#project-file').click(); };
@@ -435,7 +469,7 @@ async function loadDemo(id) {
     const item=state.manifest.find(p=>p.id===id);
     let data;
     if(saved)data=structuredClone(saved);
-    else{if(!item)return;const res=await fetch(new URL(item.path,document.baseURI));if(!res.ok)throw new Error('Could not load this study. Try again.');data={...await res.json(),id:`dataset-${id}`,datasetId:id,version:1,settings:{...state.settings}};}
+    else{if(!item)return;const res=await fetch(new URL(item.path,document.baseURI));if(!res.ok)throw new Error('Could not load this study. Try again.');data={...await res.json(),id:`dataset-${id}`,datasetId:id,version:1,settings:{...state.settings,detector:'aerial',threshold:MODELS.aerial.threshold}};}
     if(version!==studyVersion)return;
     restore(data);save();$('#site-select').value=data.datasetId||'';setTab('overview');
     toast(saved?'Reopened your saved comparison.':'Study loaded. AI candidates need review.');
@@ -478,7 +512,7 @@ async function renderStudies(){
   }catch(e){$('#library-count').textContent='Data unavailable';$('#study-cards').textContent=e.message;}
 }
 $('#export-all').onclick=async()=>{
- try{const studies=filteredStudies(await getStudies());if(!studies.length)return toast('No studies to export.');const rows=[['site','period','date','data_status','candidate_regions','panel_count','count_contains_estimates','plan_area_m2','face_area_m2','global_tilt_deg','global_module_area_m2','reviewed_regions']];for(const p of studies)for(const [i,im]of p.images.entries()){const m=summary(im,projectSettings(p,state.settings));rows.push([p.title,i?'newer':'older',im?.date,p.unavailable?'temporarily unavailable':'available',m?.arrays,m?.count,m?.estimated,m?.plan,m?.face,projectSettings(p,state.settings).tilt,projectSettings(p,state.settings).moduleArea,m?.reviewed]);}download(rows.map(r=>r.map(csvCell).join(',')).join('\r\n'),'solar-lens-library-summary.csv','text/csv;charset=utf-8');}catch(e){error(e.message);}
+ try{const studies=filteredStudies(await getStudies());if(!studies.length)return toast('No studies to export.');const rows=[['site','period','date','data_status','candidate_regions','panel_count','count_contains_estimates','plan_area_m2','face_area_m2','global_tilt_deg','global_module_area_m2','reviewed_regions','included_image_percent','model','threshold']];for(const p of studies)for(const [i,im]of p.images.entries()){const m=summary(im,projectSettings(p,state.settings));rows.push([p.title,i?'newer':'older',im?.date,p.unavailable?'temporarily unavailable':'available',m?.arrays,m?.count,m?.estimated,m?.plan,m?.face,projectSettings(p,state.settings).tilt,projectSettings(p,state.settings).moduleArea,m?.reviewed,m?.coverage,im?.run?.model,im?.run?.confidenceThreshold]);}download(rows.map(r=>r.map(csvCell).join(',')).join('\r\n'),'solar-lens-library-summary.csv','text/csv;charset=utf-8');}catch(e){error(e.message);}
 };
 $('#export-all-geojson').onclick=async()=>{try{const studies=filteredStudies(await getStudies());const data=libraryGeojson(studies,state.settings);if(!data.features.length)return toast('No located outlines are available.');download(JSON.stringify(data),'solar-lens-library-outlines.geojson','application/geo+json');toast(`${data.features.length} located outlines exported. ${data.skipped_unlocated_ids.length} unlocated areas omitted.`);}catch(e){error(e.message);}};
 $('#area-search').oninput=e=>{state.areaSelection.clear();state.areaSearch=e.target.value;state.page=0;renderInventory();};
@@ -568,4 +602,7 @@ async function initialize(){
  if(current){try{restore(current);if(current.images.some(Boolean)&&!state.projects.some(p=>p.id===state.projectId))state.projects.push(serialize());return;}catch{error('The last project could not be restored. Other saved studies remain in the library.');}}
  const first=state.manifest.find(p=>p.id==='haeco')||state.manifest[0];if(first){$('#site-select').value=first.id;await loadDemo(first.id);}
 }
-initialize();
+const openFlightOnLoad = locationHashIsFlight();
+initialize().then(() => { if (openFlightOnLoad) setTab('flight'); });
+function locationHashIsFlight() { return window.location.hash === '#flight'; }
+window.addEventListener('hashchange', () => { if (locationHashIsFlight()) setTab('flight'); });
