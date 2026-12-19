@@ -14,12 +14,20 @@ const json = name => JSON.parse(read(name));
 const report = json('research/hly/results.json');
 const overlay = json('research/hly/overlays.json');
 
-test('drone model and metrics are from the same eight-frame refit', () => {
+test('the app drone model is the cross-validated v2, and v1 still matches its published metrics', () => {
   const manifest = json('public/models/manifest.json').drone;
   const model = readFileSync('public/models/' + MODELS.drone.file);
+  const sha = data => createHash('sha256').update(data).digest('hex');
   assert.equal(model.length, manifest.bytes);
-  assert.equal(createHash('sha256').update(model).digest('hex'), manifest.sha256);
-  assert.equal(manifest.sha256, report.modelSha256);
+  assert.equal(sha(model), manifest.sha256);
+  assert.equal(manifest.sha256, json('research/hly/hly-v2.json').sha256);
+  const cv = json('research/hly/v2-cross-validation.json');
+  assert.equal(cv.folds.length, 8);
+  assert.ok(cv.mean.pseudo.iou - cv.mean.traced.iou >= .01, 'release rule: at least 1 point mean IoU gain');
+  assert.ok(cv.folds.filter(f => f.pseudo.iou > f.traced.iou).length >= 5, 'release rule: at least 5 of 8 frames improve');
+  const previous = manifest.previous, v1 = readFileSync('public/models/' + previous.file);
+  assert.equal(sha(v1), previous.sha256);
+  assert.equal(previous.sha256, report.modelSha256);
   assert.equal(manifest.model, MODELS.drone.id);
   assert.equal(manifest.threshold, Number(MODELS.drone.threshold));
   assert.deepEqual(manifest.output_shape, [1,1,320,320]);

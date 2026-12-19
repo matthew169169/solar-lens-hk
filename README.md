@@ -2,6 +2,10 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Whole flights and training labels · v2.7
+
+Open [Batch scan](https://matthew169169.github.io/solar-lens-hk/#batch) to scan a folder of drone photos or survey tiles in one run. Oblique views with sky across the top are skipped automatically. Results rank every photo by coverage and region count, export as CSV, and open in Comparison without rescanning. After reviewing a photo, **Export results → Training labels** saves reviewed outlines, excluded false positives and unreviewed candidates in photo pixels for `research/hly/train_pseudo.py`. The [v2.7 notes](docs/releases/v2.7.md) cover the oblique check, the 16 November TMT/Tai Po flight and the drone model results. The [roadmap](docs/ROADMAP.md) sets out the next phases.
+
 ## Review, accuracy and design · v2.6
 
 Detected outlines now follow the model's mask values between grid cells instead of snapping to whole cells. Against the 210 traced outlines on eight Hong Lok Yuen frames, mean aerial IoU rose from 60.3% to 61.1% at the default 0.35 cutoff and improved on every frame. The overestimate of traced area fell from 5.3% to 1.7%. Scaled aerial scans also drop regions under 1 m², and the review filter can list those regions in supplied results so you can exclude them together. The [v2.6 notes](docs/releases/v2.6.md) list the measurements, fixes and design changes. The [decoder check](research/hly/README.md#mask-edge-check) reproduces the comparison from local photos.
@@ -18,7 +22,7 @@ Open [HK solar](https://matthew169169.github.io/solar-lens-hk/#solar) to check a
 
 Open [Flight check](https://matthew169169.github.io/solar-lens-hk/#flight) to explore eight marked frames from 12 November 2026. Choose a frame and compare the traced and predicted outlines. You can attach the matching original JPEG on your device. The viewer verifies the file locally and clears the photo when switching frames.
 
-In **Comparison**, choose **Drone · HLY v1** before uploading an overhead drone photo. This switches the threshold to 0.50. Choose **Aerial · YOLOv8s** for the original aerial survey workflow. Switching models does not overwrite results until you scan. Drone scans use a maximum long edge of 1,536 pixels. JPEG capture dates are read when available. Without a reliable scale the app reports image coverage and withholds metric area. Review connected regions individually before drawing conclusions about module counts.
+In **Comparison**, choose **Drone · HLY v2** (v1 before version 2.7) before uploading an overhead drone photo. This switches the threshold to 0.50. Choose **Aerial · YOLOv8s** for the original aerial survey workflow. Switching models does not overwrite results until you scan. Drone scans use a maximum long edge of 1,536 pixels. JPEG capture dates are read when available. Without a reliable scale the app reports image coverage and withholds metric area. Review connected regions individually before drawing conclusions about module counts.
 
 The new model was trained from scratch on 210 approximate outlines across eight frames. A separate six-frame fit scored 68.3% mean mask IoU on two held-out images. The aerial model reached 64.9% with matched preprocessing and 53.7% at native resolution. These checks cover one flight. The final eight-frame model still needs independent evaluation.
 
@@ -47,7 +51,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs 71 tests covering mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
+`npm test` runs 75 tests covering batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
 
 ## Features
 

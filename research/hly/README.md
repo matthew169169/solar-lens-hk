@@ -67,6 +67,41 @@ python research/hly/decode_check.py ../flight-data /tmp/hly-decode
 node research/hly/decode_check.mjs /tmp/hly-decode
 ```
 
+## HLY v2 · adding the 16 November flight
+
+The 16 November 2026 TMT/Tai Po flight has 68 photos (DJI_0580–0650) and no traced outlines. Forty-six are overhead views of two villages; the rest are oblique scenery, one close-up of a large building and three low passes, all left out. [train_pseudo.py](train_pseudo.py) uses the overhead frames through agreement pseudo-labels:
+
+- **solar:** pixels that both the drone teacher (0.50 cutoff) and the aerial detector (0.35) mark, in regions of at least 60 pixels;
+- **background:** pixels that neither marks even at low cutoffs (drone 0.30, aerial 0.20), more than a 3-pixel band away from any such candidate;
+- **no loss:** everything in between, such as glass roofs, water heaters and partly covered arrays.
+
+The traced HLY frames keep full weight. Cross-validation holds out two traced frames per fold and trains twice from the same seed: once on the other six traced frames, and once adding the pseudo-labelled flight. Each fold's pseudo-labels come from that fold's own six-frame teacher, so the test frames are never seen. Scores use the v2.6 interpolated decoder at 1,536 × 864 with a 100-pixel minimum.
+
+| Held-out frame | Traced only | + flight, run A | + flight, run B (shipped) |
+| --- | ---: | ---: | ---: |
+| 501 | 71.7% | 67.5% | 74.0% |
+| 510 | 65.5% | 66.9% | 68.9% |
+| 464 | 63.3% | 65.8% | 75.5% |
+| 469 | 55.9% | 58.5% | 60.1% |
+| 478 | 64.8% | 64.3% | 67.0% |
+| 488 | 61.0% | 65.6% | 65.7% |
+| 542 | 56.4% | 53.7% | 50.6% |
+| 577 | 47.9% | 45.0% | 43.0% |
+| **Mean IoU** | **60.8%** | **60.9%** | **63.1%** |
+| Mean precision | 68.4% | 70.7% | 75.2% |
+| Mean recall | 84.9% | 82.6% | 80.1% |
+
+Run A drew half of each training batch from the new flight and ignored a 7-pixel band around low-cutoff candidates. It did not help: 4 of 8 frames improved. Run B drew a quarter of batches from the flight and ignored a 3-pixel band. Before run B, the release rule was set at a mean IoU gain of at least 1 point with at least 5 of 8 frames improving. Run B gained 2.3 points, with 6 of 8 frames improving, so the final model uses its settings. Two configurations were tried on the same eight frames, so treat the gain as encouraging rather than settled.
+
+The two widest, densest views (542 and 577) got worse in both runs, mainly through lower recall. Review those scenes closely. The final `hly-v2.onnx` trains on all eight traced frames plus the flight, with pseudo-labels from `hly-v1` and the aerial detector. Its fit on the traced frames is not a test: 65.9% mean IoU, against 67.0% for v1, which spent all of its training on those frames. The cross-validation above is the evidence. [v2-cross-validation.json](v2-cross-validation.json) records every fold of run B ([run A](v2-run-a-cross-validation.json)), and [hly-v2.json](hly-v2.json) records the model digest and per-frame pseudo-label coverage.
+
+```sh
+python research/hly/train_pseudo.py ../flight-data /tmp/hly-cv --share .25 --band 3
+python research/hly/train_pseudo.py ../flight-data /tmp/hly-v2 --share .25 --band 3 --folds 0 --final
+```
+
+Reviewed photos exported from the app (**Export results → Training labels**) can join training with `--reviewed export.json --reviewed-photos <folder>`. The script checks each photo against its exported fingerprint.
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.
