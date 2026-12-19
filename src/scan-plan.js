@@ -21,8 +21,10 @@ export function previewDimensions(width, height, limit = 1400) {
 }
 
 export function comparisonQuality(images) {
-  const year = im => Number(String(im?.date || '').match(/(?:19|20)\d{2}/)?.[0]);
-  const older = year(images[0]), newer = year(images[1]);
+  const date = im => String(im?.date || '').match(/(?:19|20)\d{2}(?:-\d{2}-\d{2})?/u)?.[0] || '';
+  const [aDate, bDate] = images.map(date);
+  const precision = Math.min(aDate.length, bDate.length);
+  const older = aDate.slice(0, precision), newer = bDate.slice(0, precision);
   const a = images[0]?.run?.workingGsdM, b = images[1]?.run?.workingGsdM;
   return {
     reversed: !!(older && newer && older > newer),
@@ -34,6 +36,9 @@ export function scanWorkload(meta, settings, sourceScale = 1) {
   const a = meta.affine;
   const area = a && meta.metric ? Math.abs(a[0] * a[4] - a[1] * a[3]) : null;
   const nativeGsd = area > 0 ? Math.sqrt(area) : null;
-  const scale = Math.max(sourceScale, nativeGsd ? Number(settings.gsd) / nativeGsd : 1, 1);
+  // HLY was trained at 1536 × 864. Preserve the aspect ratio and never upsample a preview.
+  const requested = settings.detector === 'drone' ? Math.max(meta.width, meta.height) / 1536
+    : nativeGsd ? Number(settings.gsd) / nativeGsd : 1;
+  const scale = Math.max(sourceScale, requested, 1);
   return { scale, nativeGsd, tiles: Math.ceil(meta.width / (512 * scale)) * Math.ceil(meta.height / (512 * scale)), workingGsdM: nativeGsd ? nativeGsd * scale : null };
 }

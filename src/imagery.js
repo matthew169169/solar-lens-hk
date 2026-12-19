@@ -1,3 +1,4 @@
+import { captureDate } from './photo-date.js';
 import proj4 from 'proj4';
 import { rasterBands } from './raster-bands.js';
 import { previewWindow, previewDimensions } from './scan-plan.js';
@@ -77,8 +78,9 @@ export async function openImage(file, { onProgress = () => {} } = {}) {
   try {
     const { width, height } = previewDimensions(meta.width, meta.height);
     const preview = await read([0, 0, meta.width, meta.height], width, height);
+    const date = isTiff ? '' : captureDate(await file.slice(0, 256 * 1024).arrayBuffer());
     previewing = false; onProgress(1);
-    return { name: file.name, sizeBytes: file.size, sampleFingerprint: await fingerprintSample(file), previewSize: { width, height }, date: (file.name.match(/(?:19|20)\d{2}/) || [''])[0], meta, read, dispose, preview: preview.toDataURL('image/jpeg', .88), features: [], analyzed: false };
+    return { name: file.name, sizeBytes: file.size, sampleFingerprint: await fingerprintSample(file), previewSize: { width, height }, date: date || (file.name.match(/(?:19|20)\d{2}/) || [''])[0], meta, read, dispose, preview: preview.toDataURL('image/jpeg', .88), features: [], analyzed: false };
   } catch (error) { dispose?.(); throw error; }
 }
 

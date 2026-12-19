@@ -1,0 +1,9 @@
+frame,matches,train_inliers,support_fraction,test_inliers,median_inlier_error_m,accepted,approx_width_m,approx_height_m
+464,77,3,0.01,0,,False,,
+469,103,13,0.096,2,0.42,False,,
+478,101,3,0.002,0,,False,,
+488,94,4,0.004,0,,False,,
+501,96,10,0.185,0,,False,,
+510,90,4,0.001,1,0.37,False,,
+542,142,13,0.319,3,0.56,False,,
+577,123,18,0.053,7,0.23,False,,

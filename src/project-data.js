@@ -1,7 +1,13 @@
-const defaults = { tilt: '0', moduleArea: '2.2', threshold: '.35', gsd: '.10' };
+import { modelFor } from './models.js';
+const defaults = { detector: 'aerial', tilt: '0', moduleArea: '2.2', threshold: '.35', gsd: '.10' };
 export function normalizeSettings(input = {}, fallback = defaults) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid measurement settings.');
   const result = { ...defaults, ...fallback };
+  if (input.detector !== undefined) {
+    if (typeof input.detector !== 'string') throw new Error('Invalid solar detector.');
+    modelFor(input);
+    result.detector = input.detector;
+  }
   for (const [key, min, max] of [['tilt', 0, 80], ['moduleArea', .1, 20], ['threshold', .1, .95]]) {
     if (input[key] === undefined) continue;
     if (key === 'tilt' && input[key] === '') { result[key] = ''; continue; }

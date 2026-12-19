@@ -43,3 +43,15 @@ export function decode(outputs, threshold = .35, maskThreshold = .5) {
   const result = contours().size([mw, mh]).smooth(false).thresholds([.5])(binary)[0];
   return { polygons: result.coordinates.map(poly => poly.map(ring => ring.map(([x, y]) => [x / mw * 640, y / mh * 640]))), score: maxScore, rawInstances: keep.length };
 }
+
+// FlightNet has one channel of half-resolution logits. The mask is already
+// semantic, so there are no boxes or confidence scores for individual roofs.
+export function decodeDrone(output, threshold) {
+  if (output?.dims?.join(',') !== '1,1,320,320' || output.data.length !== 320 * 320)
+    throw new Error('Unexpected drone segmentation output.');
+  if (!(threshold > 0 && threshold < 1)) throw new Error('Invalid mask threshold.');
+  const cutoff = Math.log(threshold / (1 - threshold));
+  const binary = Uint8Array.from(output.data, value => value > cutoff);
+  const result = contours().size([320, 320]).smooth(false).thresholds([.5])(binary)[0];
+  return { polygons: result.coordinates.map(poly => poly.map(ring => ring.map(([x, y]) => [2 * x, 2 * y]))) };
+}

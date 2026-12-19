@@ -42,5 +42,10 @@ directory.mkdir(parents=True, exist_ok=True)
 destination = directory / 'solar.onnx'
 onnx.save(model, destination)
 manifest = {'model': 'finloop/yolov8s-seg-solar-panels', 'source': 'https://huggingface.co/finloop/yolov8s-seg-solar-panels', 'source_license': 'MIT (model card)', 'source_weights_sha256': args.expected_sha256, 'sha256': hashlib.sha256(destination.read_bytes()).hexdigest(), 'bytes': destination.stat().st_size, 'input_shape': [1, 3, 640, 640], 'normalization': 'RGB / 255; grey padding114', 'storage': 'Large weights stored as float16, Cast to float32 before inference; activation precision float32', 'opset': 17, 'class_unit': 'solar region / array; not a verified individual module', 'validation': 'requires review and target-domain validation'}
-(directory / 'manifest.json').write_text(json.dumps(manifest, indent=2))
+manifest_path = directory / 'manifest.json'
+if manifest_path.exists():
+    previous = json.loads(manifest_path.read_text())
+    if 'drone' in previous:
+        manifest['drone'] = previous['drone']
+manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
 print(f'Created {destination.name}: {destination.stat().st_size} bytes')
