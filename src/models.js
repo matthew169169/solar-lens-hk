@@ -2,8 +2,10 @@
 export const MODELS = {
   aerial: { id: 'finloop/yolov8s-seg-solar-panels', label: 'Aerial · YOLOv8s', file: 'solar.onnx',
     threshold: '.35', method: 'YOLOv8s solar segmentation, tiled mask union' },
-  drone: { id: 'solar-lens/hly-v1', label: 'Drone · HLY v1', file: 'hly-v1.onnx',
-    threshold: '.50', method: 'HLY v1 drone segmentation, tiled mask union' },
+  // v2 adds the 16 Nov 2026 TMT/Tai Po flight. Scans saved with hly-v1 keep that ID,
+  // so comparisons with them are flagged as mixed detectors.
+  drone: { id: 'solar-lens/hly-v2', label: 'Drone · HLY v2', file: 'hly-v2.onnx',
+    threshold: '.50', method: 'HLY v2 drone segmentation, tiled mask union' },
 };
 
 export function modelFor(settings) {

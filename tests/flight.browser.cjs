@@ -63,7 +63,7 @@ server.listen(0, '127.0.0.1', async () => {
       await page.waitForFunction(n => {
         const text = s => document.querySelector(s).textContent;
         return !document.querySelector('#error-panel').hidden ||
-          (text('#scan-details-content').includes('hly-v1') && text('#results-for').includes('0'+n+'.JPG')
+          (text('#scan-details-content').includes('hly-v2') && text('#results-for').includes('0'+n+'.JPG')
             && !document.querySelector('#run-detection').disabled);
       }, frame);
       if (await page.isVisible('#error-panel')) throw Error(await page.innerText('#error'));

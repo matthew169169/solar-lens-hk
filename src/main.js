@@ -15,6 +15,7 @@ import { planScan, commitScan, previewDimensions, scanWorkload, comparisonQualit
 import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
 import { detect, cancelDetection, MIN_REGION_M2 } from './detector.js';
 import { measure, centroid, polygonArea, geojson, compareCoverage, csvCell, pixelAreaM2, location } from './geometry.js';
+import { trainingLabels } from './batch-data.js';
 
 const icons = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
@@ -229,13 +230,14 @@ async function showSolar(flightDay = false) {
 }
 function render() { if (state.tab === 'solar') showSolar(); renderMetrics(); renderImages(); renderInventory(); if (state.tab === 'map') renderMap(state.mapPeriod).catch(e=>error(e.message)); }
 function setTab(tab, flightDay = false) {
-  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], flight:['Flight check','Hong Lok Yuen','12 November 2026 · Compare the marked roofs with two detectors, frame by frame.'], solar:['HK solar','Solar energy in Hong Kong','Explore solar radiation, estimate energy from one photo and check the local weather.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
+  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], batch:['Batch scan','Scan a whole flight.','Check every photo from a drone flight or survey, then open the ones that matter.'], flight:['Flight check','Hong Lok Yuen','12 November 2026 · Compare the marked roofs with two detectors, frame by frame.'], solar:['HK solar','Solar energy in Hong Kong','Explore solar radiation, estimate energy from one photo and check the local weather.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
   const title=titles[tab]; $('#page-label').textContent=title[0]; $('#page-title').textContent=title[1]; $('#page-description').textContent=title[2]; $('.heading-actions').hidden=tab!=='overview';
   state.tab = tab;
-  $('#export-open').hidden = tab === 'flight' || tab === 'solar';
+  $('#export-open').hidden = ['flight','solar','batch'].includes(tab);
   if (tab === 'solar') showSolar(flightDay);
   if (tab === 'flight') loadFlight();
-  const hash = ['flight','solar'].includes(tab) ? '#' + tab : '';
+  if (tab === 'batch') loadBatch();
+  const hash = ['flight','solar','batch'].includes(tab) ? '#' + tab : '';
   if (linkedTab() || hash) window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
   if (tab !== 'overview') $('#toast').hidden = true;
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab)); for (const name of Object.keys(titles)) $(`#${name}-page`).hidden = name !== tab; if (tab === 'map') setTimeout(()=>renderMap(state.mapPeriod).catch(e=>error(e.message)), 0); if (tab === 'studies') renderStudies(); }
@@ -436,6 +438,42 @@ async function loadFlight() {
     error('Flight check could not load. Reopen the tab to retry. ' + e.message);
   }
 }
+let batchPanel;
+async function loadBatch() {
+  try {
+    if (!batchPanel) {
+      const { mountBatch } = await import('./batch.js');
+      batchPanel ??= mountBatch($('#batch-page'), {
+        settings: () => state.settings,
+        busy: () => state.busy || state.initializing || state.libraryBusy || state.sampleLoading || state.loading.some(v => v !== false),
+        setBusy: flag => { state.busy = flag; renderMetrics(); },
+        openPhoto: openBatchPhoto, download, toast,
+      });
+    }
+  } catch (e) {
+    $('#batch-page').textContent = 'Batch scan could not load. Reopen the tab to retry.';
+    batchPanel = null;
+    error(e.message);
+  }
+}
+// Open one batch photo as a trial study. Scanned results are applied without rescanning.
+async function openBatchPhoto(file, result) {
+  if (state.busy || state.initializing || state.libraryBusy || state.loading.some(v => v !== false)) return toast('Finish the current operation first.');
+  workspaceEpoch++; studyVersion++; releaseWorkspace(); resetReviewFilters(); autoScans.clear();
+  const token = ++uploadVersions[1]; uploadVersions[0]++;
+  Object.assign(state, { projectId: crypto.randomUUID(), datasetId: null, saveMode: 'trial', title: file.name.replace(/\.[^.]+$/, '').slice(0, 160), images: [null, null], active: 1, mapPeriod: '1', views: [null, null], selected: null, tool: 'select', drawing: [] });
+  if (result?.detector) state.settings = normalizeSettings({ detector: result.detector, threshold: result.run?.confidenceThreshold ?? MODELS[result.detector].threshold }, state.settings);
+  $('#site-select').value = ''; syncInputs(); setTab('overview');
+  state.loading[1] = 0; render();
+  try {
+    const im = await openImage(file, { onProgress: p => { if (token === uploadVersions[1]) { state.loading[1] = p; const label = $('[data-loading="1"]'); if (label) label.textContent = `Reading photo · ${Math.round(p * 100)}%`; } } });
+    if (token !== uploadVersions[1]) { releaseImage(im); return; }
+    if (result) Object.assign(im, { features: result.features, run: result.run, analyzed: true });
+    state.images[1] = im;
+    toast(result ? 'Batch results opened as a trial. Review the outlines, then save or export.' : 'Photo opened as a trial. Run detection when ready.');
+  } catch (e) { if (token === uploadVersions[1]) error(`Could not open the photograph: ${e.message}`); }
+  finally { if (token === uploadVersions[1]) { state.loading[1] = false; render(); } }
+}
 function useDrone() {
   if (state.busy || state.initializing || state.loading.some(v=>v!==false)) return toast('Finish the current operation first.');
   changeDetector('drone');
@@ -485,6 +523,13 @@ $('#geo-save').onclick=()=>{if(state.busy)return;try{const meta=calibrate(state.
 function editSettings(changes){if(state.busy)return;const before=state.settings;try{const after=normalizeSettings(changes,before);state.settings=after;history.add({label:'measurement settings',undo:()=>state.settings=before,redo:()=>state.settings=after});afterEdit();}catch(e){syncInputs();toast(e.message);}}
 for(const [id,key] of [['tilt','tilt'],['module-area','moduleArea'],['threshold','threshold'],['gsd','gsd']])$(`#${id}`).onchange=e=>editSettings({[key]:e.target.value});
 $('#export-open').onclick = () => $('#export-dialog').showModal();
+$('#export-labels').onclick = () => {
+  const data = trainingLabels(state.images, state.title);
+  if (!data.images.length) return toast('Run detection or draw an area before exporting labels.');
+  const reviewed = data.images.reduce((n, im) => n + im.positives.length + im.excluded.length, 0);
+  download(JSON.stringify(data), 'solar-lens-training-labels.json');
+  toast(reviewed ? `${reviewed} reviewed outlines exported. Unreviewed candidates are listed separately and are not treated as negatives.` : 'No reviewed outlines yet. Review areas first; unreviewed candidates are exported as unknown.');
+};
 $('#export-project').onclick = () => { download(JSON.stringify(serialize()), 'solar-lens-project.json'); toast('Project saved. Keep original photos for future detection runs.'); };
 $('#export-geojson').onclick = () => { const data = geojson(state.images, state.settings); if (!data.features.length) return toast('No georeferenced results available to export.'); download(JSON.stringify(data), 'solar-lens-outlines.geojson', 'application/geo+json'); if (data.skipped_unlocated_ids.length) toast(`${data.skipped_unlocated_ids.length} unlocated areas were omitted.`); };
 $('#export-csv').onclick = () => {
@@ -651,7 +696,7 @@ async function initialize(){
 }
 function linkedTab() {
   const name = window.location.hash.slice(1);
-  return ['flight','solar'].includes(name) ? name : null;
+  return ['flight','solar','batch'].includes(name) ? name : null;
 }
 const firstTab = linkedTab();
 initialize().then(() => { if (firstTab) setTab(firstTab); });
