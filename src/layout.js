@@ -15,7 +15,7 @@ export function layout(icon) { return `
  <div class="side-divider"></div><label class="side-label" for="site-select">JUMP TO A STUDY</label>
  <select id="site-select" aria-label="Choose study site"><option value="">Loading study sites…</option></select>
  <button class="side-action" id="import-project">${icon('upload')} Open project file</button><input type="file" id="project-file" accept="application/json,.json" hidden />
- <div class="side-bottom"><div class="local-badge"><span class="live-dot"></span> LOCAL-FIRST ANALYSIS</div><p>Your uploads stay in your browser.<br>Your saved work stays on this device.</p><a href="https://github.com/matthew169169/solar-lens-hk" target="_blank" rel="noreferrer">View source on GitHub ↗</a><span class="side-version">SOLAR LENS / VERSION 2.6</span></div>
+ <div class="side-bottom"><div class="local-badge"><span class="live-dot"></span> LOCAL-FIRST ANALYSIS</div><p>Your uploads stay in your browser.<br>Your saved work stays on this device.</p><a href="https://github.com/matthew169169/solar-lens-hk" target="_blank" rel="noreferrer">View source on GitHub ↗</a><span class="side-version">SOLAR LENS / VERSION 2.7</span></div>
 </aside>
 <div class="shell">
  <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong id="page-label">Comparison</strong></div><div class="top-actions"><span class="save-status" id="save-status">Preparing library…</span><button class="button small" id="save-study" hidden>Save to data library</button><button id="retry-save" class="text-button" hidden>Retry save</button><button class="button small" id="export-open">${icon('download')} Export results</button><span class="avatar">HK</span></div></header>
