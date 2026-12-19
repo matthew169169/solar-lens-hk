@@ -6,6 +6,20 @@ export function iou(a, b) {
   const intersection = w * h;
   return intersection / ((a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - intersection || 1);
 }
+// Logit used for prototype cells outside every kept box. It is far below any
+// supported cutoff, so a box edge stays close to its outermost masked cell.
+const OUTSIDE = -20;
+
+// Contour the continuous logit field instead of a thresholded grid. Linear
+// interpolation places each edge between cells, matching bilinear upsampling
+// followed by a cutoff. On the 8 traced HLY frames at 1,536 px this raised the
+// mean aerial IoU from 60.3% to 61.1% at a 0.35 box score, improved every frame
+// and cut the area overestimate from 5.3% to 1.7% (research/hly/decode-check).
+export function contourField(field, width, height, cutoff, scale) {
+  const result = contours().size([width, height]).smooth(true).thresholds([cutoff])(field)[0];
+  return result.coordinates.map(poly => poly.map(ring => ring.map(([x, y]) => [x * scale, y * scale])));
+}
+
 export function decode(outputs, threshold = .35, maskThreshold = .5) {
   const detection = outputs.find(t => t.dims.length === 3);
   const proto = outputs.find(t => t.dims.length === 4);
@@ -25,7 +39,8 @@ export function decode(outputs, threshold = .35, maskThreshold = .5) {
   boxes.sort((a, b) => b.score - a.score);
   const keep = [];
   for (const box of boxes) { if (keep.every(k => iou(k, box) < .45)) keep.push(box); if (keep.length >= 300) break; }
-  const binary = new Uint8Array(mw * mh);
+  // Union of instance masks: keep the highest logit of any box covering a cell.
+  const field = new Float32Array(mw * mh).fill(OUTSIDE);
   const logit = Math.log(maskThreshold / (1 - maskThreshold));
   let maxScore = 0;
   for (const box of keep) {
@@ -34,14 +49,12 @@ export function decode(outputs, threshold = .35, maskThreshold = .5) {
     const y1 = Math.max(0, Math.floor(box.y1 / 640 * mh)), y2 = Math.min(mh, Math.ceil(box.y2 / 640 * mh));
     for (let y = y1; y < y2; y++) for (let x = x1; x < x2; x++) {
       const at = y * mw + x;
-      if (binary[at]) continue;
       let value = 0;
       for (let k = 0; k < masks; k++) value += d[(4 + classes + k) * count + box.i] * p[k * mw * mh + at];
-      if (value > logit) binary[at] = 1;
+      if (value > field[at]) field[at] = value;
     }
   }
-  const result = contours().size([mw, mh]).smooth(false).thresholds([.5])(binary)[0];
-  return { polygons: result.coordinates.map(poly => poly.map(ring => ring.map(([x, y]) => [x / mw * 640, y / mh * 640]))), score: maxScore, rawInstances: keep.length };
+  return { polygons: keep.length ? contourField(field, mw, mh, logit, 640 / mw) : [], score: maxScore, rawInstances: keep.length };
 }
 
 // FlightNet has one channel of half-resolution logits. The mask is already
@@ -51,7 +64,5 @@ export function decodeDrone(output, threshold) {
     throw new Error('Unexpected drone segmentation output.');
   if (!(threshold > 0 && threshold < 1)) throw new Error('Invalid mask threshold.');
   const cutoff = Math.log(threshold / (1 - threshold));
-  const binary = Uint8Array.from(output.data, value => value > cutoff);
-  const result = contours().size([320, 320]).smooth(false).thresholds([.5])(binary)[0];
-  return { polygons: result.coordinates.map(poly => poly.map(ring => ring.map(([x, y]) => [2 * x, 2 * y]))) };
+  return { polygons: contourField(output.data, 320, 320, cutoff, 2) };
 }

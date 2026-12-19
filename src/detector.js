@@ -15,6 +15,13 @@ function call(message, transfer = []) {
   }
   return new Promise((resolve, reject) => { const id = ++nextId; pending.set(id, { resolve, reject }); try { worker.postMessage({ ...message, id }, transfer); } catch (e) { pending.delete(id); reject(e); } });
 }
+// A scaled aerial region under 1 m² is less than half of one typical module, so
+// it is mask noise rather than a panel. Unscaled photos keep a 12-pixel floor.
+export const MIN_REGION_M2 = 1;
+export function minimumRegionPixels(detector, scale, nativeGsd) {
+  if (detector === 'drone') return 100 * scale * scale;
+  return nativeGsd ? MIN_REGION_M2 / (nativeGsd * nativeGsd) : 12;
+}
 export function cancelDetection() {
   generation++;
   if (worker) worker.terminate(); worker = null; ready = null;
@@ -78,7 +85,7 @@ export async function detect(image, options, onProgress) {
   }
   checkCancelled();
   padded.width = 0; padded.height = 0;
-  const minPixels = detector === 'drone' ? 100 * scale * scale : nativeGsd ? .3 / (nativeGsd * nativeGsd) : 12;
+  const minPixels = minimumRegionPixels(detector, scale, nativeGsd);
   const features = merged.filter(r => polygonArea(r) >= minPixels).map((rings, i) => ({ id: `A${String(i + 1).padStart(3, '0')}`, rings, score: null, count: null, reviewed: false, excluded: false, method: model.method }));
-  return { features, run: { model: model.id, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
+  return { features, run: { model: model.id, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), maskEdges: 'interpolated', minRegionM2: detector === 'drone' || !nativeGsd ? null : MIN_REGION_M2, workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
 }

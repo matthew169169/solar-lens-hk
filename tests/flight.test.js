@@ -74,13 +74,21 @@ test('all 31 aerial rasters were screened, missing scale stays blank', () => {
 
 test('drone logit contours scale to 640 pixels and respect the probability cutoff', () => {
   const output = { dims: [1,1,320,320], data: new Float32Array(320*320).fill(-8) };
-  for (let y = 40; y < 65; y++) output.data.fill(1, y*320+7, y*320+32);
-  const {polygons} = decodeDrone(output, .5);
+  for (let y = 40; y < 65; y++) output.data.fill(8, y*320+7, y*320+32);
+  // Symmetric logits cross the cutoff halfway between cells: the old cell edges.
+  let {polygons} = decodeDrone(output, .5);
   assert.equal(polygons.length, 1);
-  const xs = polygons[0][0].map(p => p[0]);
-  assert.equal(Math.min(...xs), 14);
-  assert.equal(Math.max(...xs), 64);
+  let xs = polygons[0][0].map(p => p[0]);
+  assert.ok(Math.abs(Math.min(...xs) - 14) < 1e-9);
+  assert.ok(Math.abs(Math.max(...xs) - 64) < 1e-9);
   assert.ok(Math.abs(polygonArea(polygons[0])-2500) <= 2);
+  // A weaker inside logit moves each edge inward by linear interpolation.
+  for (let y = 40; y < 65; y++) output.data.fill(1, y*320+7, y*320+32);
+  ({polygons} = decodeDrone(output, .5));
+  xs = polygons[0][0].map(p => p[0]);
+  assert.ok(Math.abs(Math.min(...xs) - 2 * (7 - .5 + 8 / 9)) < 1e-6);
+  assert.ok(Math.abs(Math.max(...xs) - 2 * (31.5 + 1 / 9)) < 1e-6);
+  assert.ok(Math.abs(polygonArea(polygons[0]) - (2 * (24 + 1 / 9 - 8 / 9 + 1)) ** 2) <= 2);
   assert.equal(decodeDrone(output, .8).polygons.length, 0);
   assert.throws(() => decodeDrone({ ...output, dims:[1,2,320,320] }, .5));
   assert.throws(() => decodeDrone(output, 1));

@@ -47,6 +47,26 @@ The last column measures fit on training examples. Frame 469 favors the matched 
 
 The separate TMT and Tai Po field notes assume 6 × 6 m per group. Their six counts total 260 across frames, giving a mean assumed density of 4.8% using 32,500 m² per frame. The three areas listed for the village add to 141,000 m². The sheet's rounded 140,000 m² and 4.7% produce a scenario of 6,580 m². Neither figure validates a detector, installation age or replacement demand. The source frames numbered 585 through 605 are outside this HLY set.
 
+## Mask edge check
+
+Version 2.6 changed how the browser turns model output into outlines. Both models emit a coarse grid of mask logits (160 × 160 cells per aerial tile, 320 × 320 per drone tile). The app now contours the continuous logits with linear interpolation instead of tracing thresholded cells. [decode_check.py](decode_check.py) saves the raw outputs for every tile of the eight traced frames. [decode_check.mjs](decode_check.mjs) runs the previous and current browser decoders on them, assembles frames with 512-pixel cores, a polygon union and a 100-pixel minimum, and scores them against the traces.
+
+| Model and cutoff | Edges | Precision | Recall | Mean IoU | Area ÷ trace |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Aerial, 0.35 | Whole cells (v2.5) | 73.0% | 77.1% | 60.3% | 1.053 |
+| Aerial, 0.35 | Interpolated (v2.6) | 74.9% | 76.4% | 61.1% | 1.017 |
+| Aerial, 0.50 | Whole cells (v2.5) | 75.3% | 75.4% | 61.0% | 0.997 |
+| Aerial, 0.50 | Interpolated (v2.6) | 77.2% | 74.7% | 61.6% | 0.964 |
+| Drone holdout, 0.50, frames 501 and 510 | Whole cells (v2.5) | 74.6% | 88.9% | 68.3% | 1.194 |
+| Drone holdout, 0.50, frames 501 and 510 | Interpolated (v2.6) | 75.3% | 88.4% | 68.6% | 1.177 |
+
+Every frame improved in all three comparisons. The other tables in this report were produced before this change and are kept as published.
+
+```sh
+python research/hly/decode_check.py ../flight-data /tmp/hly-decode
+node research/hly/decode_check.mjs /tmp/hly-decode
+```
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.
