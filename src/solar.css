@@ -1,0 +1,78 @@
+#solar-page { font-size:13px; font-variant-numeric:tabular-nums; }
+#solar-page p, #solar-page small { color:#576f60; font-size:12px; margin:0; }
+#solar-page h2 { margin:7px 0 0; overflow-wrap:anywhere; font-size:21px; }
+#solar-page .eyebrow { color:#587060; }
+.hk-columns { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(325px,1fr); gap:18px; }
+.hk-panel { border:1px solid var(--line); background:var(--paper); border-radius:16px; padding:24px; min-width:0; }
+.hk-heading, .hk-inputs, .hk-lookup { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.hk-inputs { flex-wrap:nowrap; }
+#solar-page label,.hk-kicker { display:block; font-size:11px; color:#4d6758; font-weight:550; min-width:0; }
+#solar-page select, #solar-page input { display:block; font-size:12px; margin-top:6px; width:100%; padding:9px; }
+.hk-chart { display:flex; flex-direction:column; gap:15px; }
+.hk-reading { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; color:#526a5d; }
+.hk-reading strong, #hk-estimate strong { font-family:Manrope,sans-serif; font-size:32px; letter-spacing:-1.2px; line-height:1.15; }
+.hk-reading strong { color:var(--ink); }
+#hk-coverage { margin-left:auto; font-size:11px; font-weight:550; background:#edf2e8; padding:6px 9px; border-radius:6px; }
+#hk-bars { display:grid; grid-template-columns:repeat(12,1fr); gap:4px; flex:1; min-height:160px; margin-top:10px; }
+#hk-bars button { font-size:11px; color:#4c6355; display:flex; flex-direction:column; gap:8px; justify-content:end; align-items:center; padding:0; }
+#hk-bars span { width:100%; flex:1; display:flex; flex-direction:column; justify-content:end; align-items:center; gap:5px; border-bottom:1px solid #bdcaba; }
+#hk-bars b { font-size:10px; font-weight:500; }
+#hk-bars i { width:78%; max-width:38px; background:#60987c; border-radius:5px 5px 0 0; }
+#hk-bars .partial i { background-image:repeating-linear-gradient(135deg,#ffffff55 0 3px,transparent 3px 7px); }
+#hk-bars button:is([aria-pressed=true],:hover) i { background-color:#dfaa52; }
+#hk-bars button[aria-pressed=true] { color:var(--ink); font-weight:700; }
+#hk-month { font-weight:550; font-size:12px; padding:11px 13px; background:#f5f3e8; border-radius:7px; line-height:1.5; }
+.hk-scenario { background:var(--dark); color:#f6f7f0; display:flex; flex-direction:column; gap:15px; border-color:transparent; }
+#solar-page .hk-scenario h2 { margin:0; }
+#solar-page .hk-scenario :is(p,label,small) { color:#c6d8cb; }
+#solar-page .hk-scenario .eyebrow { color:#e9c17d; }
+.hk-scenario label { flex:1; }
+#solar-page .hk-scenario :is(select,input) { background:#234537; color:#fcfff8; border-color:#466753; color-scheme:dark; }
+#hk-estimate { border-top:1px solid #426053; padding:16px 0 0; margin-top:auto; line-height:1.6; color:#ffdda0; }
+#hk-estimate span { display:block; margin-top:7px; font-size:12px; color:#d7e6d8; }
+#solar-page #hk-estimate small { letter-spacing:0; font-size:16px; color:inherit; }
+#hk-csv { color:var(--ink); background:#f3cf90; border-color:transparent; }
+.hk-link, .hk-credit a { font-size:12px; text-decoration:underline; text-underline-offset:3px; padding:3px 0; }
+.hk-explain { margin:16px 0 20px; }
+.hk-explain summary { cursor:pointer; font-size:12px; font-weight:600; }
+#solar-page .hk-explain p { max-width:850px; margin-top:9px; }
+.hk-lookup { gap:22px; }
+.hk-lookup .hk-link { margin-top:6px; }
+#hk-daily { flex:1; max-width:460px; min-width:min(100%,260px); }
+#hk-daily div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:10px 0; font-size:12px; }
+#hk-daily div + div { border-top:1px solid var(--line); }
+.hk-weather { margin:18px 0; }
+.hk-conditions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin:18px 0 12px; }
+.hk-conditions > div { display:flex; flex-direction:column; background:#f0f4eb; padding:16px; border-radius:10px; }
+.hk-conditions strong { display:block; margin-top:auto; padding:12px 0 4px; font-size:20px; font-family:Manrope,sans-serif; }
+#solar-page #hk-status { font-size:11px; white-space:pre-wrap; }
+#hk-days { display:grid; gap:6px; grid-template-columns:repeat(9, minmax(0,1fr)); margin-top:20px; }
+#hk-days button { font-size:11px; background:#f5f6f1; border:1px solid var(--line); border-radius:8px; padding:10px 1px; }
+#hk-days span { display:block; font-size:13px; margin-top:6px; font-weight:600; }
+#hk-days button[aria-pressed=true], #hk-days button:hover { background:var(--green); color:white; border-color:var(--green); }
+#hk-outlook { line-height:1.7; margin:14px 0 8px; overflow-wrap:anywhere; }
+.hk-credit { line-height:2; }
+@media(max-width:1130px) {
+  .hk-columns { grid-template-columns:1fr; }
+  #hk-days { grid-template-columns:repeat(5,minmax(0,1fr)); }
+}
+@media(max-width:720px) {
+  .hk-panel { padding:16px; }
+  .hk-conditions { grid-template-columns:1fr; gap:8px; }
+  .hk-conditions > div { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:6px; padding:12px; }
+  .hk-conditions small { grid-column:1/-1; }
+  .hk-conditions strong { font-size:16px; padding-left:8px; }
+  #hk-days { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #hk-coverage { margin:4px 0 0; width:100%; }
+  .hk-inputs { gap:7px; }
+  #solar-page select, #solar-page input { font-size:12px; padding:8px 4px; }
+  #hk-bars { gap:1px; min-height:125px; }
+  #hk-bars button, #hk-bars b { font-size:9px; }
+  .hk-lookup { gap:12px; }
+  #hk-daily { max-width:none; }
+  .hk-scenario .hk-inputs { flex-wrap:wrap; }
+  .hk-scenario label { flex-basis:104px; }
+}
+#solar-page #hk-daily small { display:block; font-size:11px; margin-top:4px; font-weight:400; }
+#hk-daily strong { text-align:right; }
+.hk-lookup:focus { outline:2px solid var(--gold); }

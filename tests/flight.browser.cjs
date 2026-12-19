@@ -2,29 +2,13 @@
 // Chrome installed, after npm run build. Only the dist directory is served.
 const { chromium } = require('playwright');
 const { strict: assert } = require('node:assert');
-const { createServer } = require('node:http');
+const server = require('./browser-server.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const photos = process.argv[2];
 if (!photos) throw Error('Pass the HLY JPEG directory as the first argument.');
 const report = JSON.parse(fs.readFileSync('research/hly/results.json'));
-const root = path.resolve('dist');
-const types = { '.js':'application/javascript', '.mjs':'application/javascript',
-  '.html':'text/html', '.json':'application/json', '.css':'text/css', '.wasm':'application/wasm',
-  '.jpg':'image/jpeg', '.svg':'image/svg+xml' };
-
-const server = createServer((req, res) => {
-  const pathname = new URL(req.url, 'http://localhost').pathname.replace(/^\/solar-lens-hk\//, '');
-  const file = path.resolve(root, pathname || 'index.html');
-  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-    res.writeHead(404).end();
-    return;
-  }
-  res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
-});
-
 server.listen(0, '127.0.0.1', async () => {
   let browser;
   try {
@@ -55,6 +39,20 @@ server.listen(0, '127.0.0.1', async () => {
     await page.click('[data-frame="510"]');
     assert.equal(await page.locator('#flight-photo').getAttribute('href'), null);
     await page.setViewportSize({width:1380, height:940});
+    assert.equal(await page.locator('.screen-plot span').count(), 114);
+    await page.selectOption('#screen-scope','other');
+    await page.selectOption('#screen-sort','percent');
+    assert.equal(await page.locator('.screen-plot span').count(), 106);
+    assert.equal(await page.inputValue('#screen-frame'), '476');
+    assert.equal(await page.isVisible('#screen-open'), false);
+    await page.selectOption('#screen-scope','fit');
+    await page.selectOption('#screen-frame','501');
+    await page.click('#screen-open');
+    assert.equal(await page.inputValue('#flight-model'), 'refit');
+    await page.click('#flight-weather');
+    await page.waitForSelector('#hk-date');
+    assert.equal(await page.inputValue('#hk-date'), '2026-11-12');
+    await page.click('[data-tab="flight"]');
     await page.click('#try-drone');
     assert.equal(await page.inputValue('#detector'), 'drone');
     await page.click('#new-study');
@@ -77,6 +75,14 @@ server.listen(0, '127.0.0.1', async () => {
       assert.ok(Math.abs(coverage - refit.coverage) < .5, 'Large coverage difference on ' + frame);
       assert.ok(regions > 0);
     }
+    await page.click('[data-tab="solar"]');
+    await page.waitForSelector('#hk-refresh:enabled');
+    assert.equal(await page.isDisabled('#hk-csv'), true);
+    assert.match(await page.innerText('#hk-estimate'), /scale/);
+    assert.match(await page.innerText('#hk-status'), /Unavailable/);
+    await page.click('#hk-capture');
+    assert.equal(await page.inputValue('#hk-date'), '2026-11-12');
+    await page.click('#hk-back');
     await page.click('#export-open');
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export-project')]);
     const data = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));

@@ -1,3 +1,5 @@
+import { centerPixelArea } from './geometry.js';
+
 // Snapshot the exact images selected by the user. Detection never chooses a demo.
 export function planScan(images, active, scope = 'current') {
   const indices = scope === 'both' ? [0, 1] : [active];
@@ -33,8 +35,7 @@ export function comparisonQuality(images) {
 }
 
 export function scanWorkload(meta, settings, sourceScale = 1) {
-  const a = meta.affine;
-  const area = a && meta.metric ? Math.abs(a[0] * a[4] - a[1] * a[3]) : null;
+  const area = centerPixelArea(meta);
   const nativeGsd = area > 0 ? Math.sqrt(area) : null;
   // HLY was trained at 1536 × 864. Preserve the aspect ratio and never upsample a preview.
   const requested = settings.detector === 'drone' ? Math.max(meta.width, meta.height) / 1536

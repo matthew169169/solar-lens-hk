@@ -2,6 +2,14 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Hong Kong solar records and weather · v2.5
+
+Open [HK solar](https://matthew169169.github.io/solar-lens-hk/#solar) to check a survey date, explore monthly solar radiation or estimate energy for one measured photo. Select a study and filter to reviewed areas before exporting a monthly CSV. The default weather year is 2024, the latest shared year with complete measurements. A photo without a reliable scale can still be checked against the daily records.
+
+[Hong Kong Observatory APIs](https://data.weather.gov.hk/weatherAPI/doc/HKO_Open_Data_API_Documentation.pdf) provide station temperatures, district rainfall, the nine-day forecast and daylight times. The [historical radiation snapshot](https://data.gov.hk/en-data/dataset/hk-hko-rss-daily-global-solar-radiation) runs from January 2016 to November 2026. Use `npm run refresh:solar` to regenerate it. Data © Government of the Hong Kong SAR, Hong Kong Observatory via DATA.GOV.HK.
+
+[Flight check](https://matthew169169.github.io/solar-lens-hk/#flight) now includes an interactive plot of all 114 Hong Lok Yuen frames. Filter by training status or sort by coverage and region count. The [v2.5 review](docs/releases/v2.5.md) records the assumptions, HKO readings, performance measurements, fixes and verification steps.
+
 ## Hong Lok Yuen drone analysis · v2.4
 
 Open [Flight check](https://matthew169169.github.io/solar-lens-hk/#flight) to explore eight marked frames from 12 November 2026. Choose a frame and compare the traced and predicted outlines. You can attach the matching original JPEG on your device. The viewer verifies the file locally and clears the photo when switching frames.
@@ -35,7 +43,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs 53 measurement, inference-decoder, scan-identity, import, persistence and library-policy tests. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
+`npm test` runs 69 tests covering measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
 
 ## Features
 
@@ -106,7 +114,7 @@ The browser decodes YOLO segmentation outputs, performs NMS, unions thresholded 
 
 The application builds as static files and works on GitHub Pages, Cloudflare Pages, Netlify, or other static HTTPS hosts. Relative build URLs support subpath hosting. Keep all `dist/` files, including `ort/`, `models/` and `demo/`.
 
-Uploaded photo pixels and reviewed project records remain in the browser; no upload or analytics endpoint exists. Fonts load from Google Fonts, and the map requests OpenStreetMap basemap tiles. The host sees ordinary asset requests. Basemap requests disclose the approximate map view to the tile provider. No private photo content is sent with those requests.
+Uploaded photo pixels and reviewed project records remain in the browser; no upload or analytics endpoint exists. Opening HK solar requests public HKO data and caches successful responses in the browser session. Station and district choices happen on the device. Fonts load from Google Fonts, and the map requests OpenStreetMap basemap tiles. The host sees ordinary asset requests. Basemap requests disclose the approximate map view to the tile provider. No private photo content is sent with those requests.
 
 The `.openai/hosting.json` file belongs to this project's private Sites deployment. For a separately cloned deployment, use your own host configuration rather than reusing that project identifier. The GitHub repository and Pages website are now public, with the user's explicit approval for the supplied study data; the separate Sites publication remains private.
 

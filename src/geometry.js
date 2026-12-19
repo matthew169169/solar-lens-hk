@@ -1,4 +1,5 @@
 import proj4 from 'proj4';
+import clipping from 'polygon-clipping';
 
 proj4.defs('EPSG:2326', '+proj=tmerc +lat_0=22.3121333333333 +lon_0=114.178555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.243649,-1.158827,-1.094246 +units=m +no_defs');
 const coordinateTransforms = new Map();
@@ -29,11 +30,13 @@ export function pixelToWorld(meta, point) {
 export function location(meta, point) {
   const p = pixelToWorld(meta, point);
   if (!p || !meta.crs) return null;
-  // Project files carry the EPSG code, so recreate UTM definitions after reload.
-  const utm = /^EPSG:(326|327)(\d{2})$/.exec(meta.crs);
-  if (utm && +utm[2] >= 1 && +utm[2] <= 60 && !proj4.defs(meta.crs)) proj4.defs(meta.crs, `+proj=utm +zone=${+utm[2]} ${utm[1] === '327' ? '+south' : ''} +datum=WGS84 +units=m +no_defs`);
   try {
-    if (!coordinateTransforms.has(meta.crs)) coordinateTransforms.set(meta.crs, proj4(meta.crs, 'EPSG:4326'));
+    if (!coordinateTransforms.has(meta.crs)) {
+      // Project files carry the EPSG code, so recreate UTM definitions after reload.
+      const utm = /^EPSG:(326|327)(\d{2})$/.exec(meta.crs);
+      if (utm && +utm[2] >= 1 && +utm[2] <= 60 && !proj4.defs(meta.crs)) proj4.defs(meta.crs, `+proj=utm +zone=${+utm[2]} ${utm[1] === '327' ? '+south' : ''} +datum=WGS84 +units=m +no_defs`);
+      coordinateTransforms.set(meta.crs, proj4(meta.crs, 'EPSG:4326'));
+    }
     const result = coordinateTransforms.get(meta.crs).forward(p);
     return result.every(Number.isFinite) ? result : null;
   } catch { return null; }
@@ -41,13 +44,23 @@ export function location(meta, point) {
 export function pixelAreaM2(meta) {
   if (!meta.affine || !meta.metric) return null;
   const [a, b, , d, e] = meta.affine;
-  return Math.abs(a * e - b * d);
+  const area = Math.abs(a * e - b * d);
+  return Number.isFinite(area) && area > 0 ? area : null;
+}
+function groundFactor(meta, factor, position) {
+  if (factor == null || meta.crs !== 'EPSG:3857') return factor;
+  return position ? factor * Math.cos(position[1] * Math.PI / 180) ** 2 : null;
+}
+export function centerPixelArea(meta) {
+  const center = meta.crs === 'EPSG:3857' ? location(meta, [meta.width / 2, meta.height / 2]) : null;
+  return groundFactor(meta, pixelAreaM2(meta), center);
 }
 export function measure(feature, meta, settings) {
-  const factor = pixelAreaM2(meta);
   const position = location(meta, centroid(feature.rings));
-  const mercatorCorrection = meta.crs === 'EPSG:3857' && position ? Math.cos(position[1] * Math.PI / 180) ** 2 : 1;
-  const plan = factor == null ? null : polygonArea(feature.rings) * factor * mercatorCorrection;
+  return dimensions(feature, settings, polygonArea(feature.rings), groundFactor(meta, pixelAreaM2(meta), position), position);
+}
+function dimensions(feature, settings, pixels, factor, position) {
+  const plan = factor == null ? null : pixels * factor;
   const tiltValue = feature.tilt ?? settings.tilt;
   const tilt = tiltValue === '' || tiltValue == null ? null : Number(tiltValue);
   const face = plan == null || tilt == null ? null : plan / Math.cos(tilt * Math.PI / 180);
@@ -58,32 +71,59 @@ export function measure(feature, meta, settings) {
 }
 export function summary(image, settings) {
   if (!image || !image.analyzed) return null;
-  const active = image.features.filter(f => !f.excluded);
-  const measured = active.map(f => measure(f, image.meta, settings));
-  return {
-    arrays: active.length,
-    coverage: 100 * active.reduce((sum, feature) => sum + polygonArea(feature.rings), 0) / (image.meta.width * image.meta.height),
-    count: measured.some(m => m.count == null) ? null : measured.reduce((s, m) => s + m.count, 0),
-    estimated: measured.some(m => m.estimated),
-    plan: pixelAreaM2(image.meta) == null ? null : measured.reduce((s, m) => s + m.plan, 0),
-    face: pixelAreaM2(image.meta) == null || measured.some(m => m.face == null) || (!measured.length && settings.tilt === '') ? null : measured.reduce((s, m) => s + m.face, 0),
-    reviewed: active.filter(f => f.reviewed).length,
-  };
+  const { meta } = image;
+  const factor = pixelAreaM2(meta);
+  let arrays = 0, reviewed = 0, pixels = 0, count = 0, estimated = false;
+  let plan = factor == null ? null : 0, face = plan;
+  for (const feature of image.features) {
+    if (feature.excluded) continue;
+    // Only Web Mercator needs a latitude to measure area. A summary doesn't
+    // export coordinates, so skip all other reprojections and read each ring once.
+    const area = polygonArea(feature.rings);
+    const point = meta.crs === 'EPSG:3857' ? location(meta, centroid(feature.rings)) : null;
+    const m = dimensions(feature, settings, area, groundFactor(meta, factor, point), point);
+    arrays++;
+    if (feature.reviewed) reviewed++;
+    pixels += area;
+    count = count == null || m.count == null ? null : count + m.count;
+    plan = plan == null || m.plan == null ? null : plan + m.plan;
+    face = face == null || m.face == null ? null : face + m.face;
+    estimated ||= m.estimated;
+  }
+  if (!arrays && settings.tilt === '') face = null;
+  return { arrays, coverage: 100 * pixels / (meta.width * meta.height), count, estimated, plan, face, reviewed };
 }
+
+// Zoom and pan repeatedly ask about the same immutable pair of image metadata.
+const coverageCache = new WeakMap();
 export function compareCoverage(a, b) {
   if (!a || !b) return { ok: false, message: 'Load both photographs to compare.' };
   if (!a.affine || !b.affine || !a.crs || !b.crs) return { ok: false, message: 'Georeference both photos to verify matching coverage.' };
-  const bounds = meta => {
-    const corners = [[0, 0], [meta.width, 0], [meta.width, meta.height], [0, meta.height]].map(p => location(meta, p));
-    if (corners.some(p => !p)) return null;
-    return [Math.min(...corners.map(p => p[0])), Math.min(...corners.map(p => p[1])), Math.max(...corners.map(p => p[0])), Math.max(...corners.map(p => p[1]))];
-  };
-  const x = bounds(a), y = bounds(b);
-  if (!x || !y) return { ok: false, message: 'Unsupported coordinate system: comparison is unverified.' };
-  const overlap = Math.max(0, Math.min(x[2], y[2]) - Math.max(x[0], y[0])) * Math.max(0, Math.min(x[3], y[3]) - Math.max(x[1], y[1]));
-  const area = p => (p[2] - p[0]) * (p[3] - p[1]);
-  const ratio = overlap / Math.max(area(x), area(y));
-  return ratio > 0.98 ? { ok: true, message: 'Matching geographic coverage. Check local roof alignment before interpreting change.' } : { ok: false, message: 'Coverage differs. Compare identical boundaries for valid changes.' };
+  const cached = coverageCache.get(a);
+  if (cached?.other === b) return cached.result;
+  const result = compareFootprints(a, b);
+  coverageCache.set(a, { other: b, result });
+  return result;
+}
+function compareFootprints(a, b) {
+  const corners = m => [[0, 0], [m.width, 0], [m.width, m.height], [0, m.height]].map(p => location(m, p));
+  const first = corners(a), second = corners(b);
+  if (first.includes(null) || second.includes(null)) return { ok: false, message: 'Unsupported coordinate system. Comparison is unverified.' };
+  // Shift to a common local origin to avoid cancellation for small photos.
+  const [lon, lat] = first[0];
+  const relative = points => points.map(([x,y]) => [(x - lon) * Math.cos(lat * Math.PI / 180), y - lat]);
+  const x = relative(first), y = relative(second);
+  const area = Math.max(ringArea(x), ringArea(y));
+  let overlap = 0;
+  try {
+    overlap = clipping.intersection([x], [y]).reduce((sum, polygon) => sum + polygonArea(polygon), 0);
+  } catch { /* Invalid geometry is never a match. */ }
+  if (!(area > 0 && overlap / area > 0.98)) return { ok: false, message: 'Coverage differs. Compare identical boundaries for valid changes.' };
+  // Linked views assume corresponding pixel corners in the same order.
+  const span = Math.hypot(...x[2]);
+  if (x.some(([u,v], i) => Math.hypot(u - y[i][0], v - y[i][1]) > 0.02 * span))
+    return { ok: false, message: 'Photo orientations differ. Align both images before linking views.' };
+  return { ok: true, message: 'Matching geographic coverage. Check local roof alignment before interpreting change.' };
 }
 export function geojson(images, settings) {
   const missing = [];
