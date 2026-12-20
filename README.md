@@ -2,6 +2,10 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## HLY v1 returns as the drone model · v2.11
+
+**Drone · HLY v1** is the drone detector again, with four flipped views per tile. On held-out traced Hong Lok Yuen frames it scored 64.9% mean IoU against 64.2% for v2. On six Tai Mei Tuk / Tai Po frames with field counts, its solar density was 0.67 points from the field estimate against 0.87 for v2. Model region counts matched the field roof groups within 5–8%. v2 stays recorded as an experiment. See the [v2.11 notes](docs/releases/v2.11.md).
+
 ## Training audit and flight comparisons · v2.10
 
 [Flight check](https://matthew169169.github.io/solar-lens-hk/#flight) now shows HLY v2 held-out outlines, training examples and the status of all 182 drone photos. The v2 replay reproduced the shipped model byte for byte. An expanded trial used all 160 eligible photos, with 22 excluded for angle or scale. [Read the audit and release decision](docs/releases/v2.10.md) or [inspect the per-photo crop counts](research/hly/training-usage.csv).

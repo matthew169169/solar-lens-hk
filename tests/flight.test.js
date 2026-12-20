@@ -14,23 +14,27 @@ const json = name => JSON.parse(read(name));
 const report = json('research/hly/results.json');
 const overlay = json('research/hly/overlays.json');
 
-test('the app drone model is the cross-validated v2, and v1 still matches its published metrics', () => {
+test('the app drone model is v1 with four views, and v2 stays recorded as an experiment', () => {
   const manifest = json('public/models/manifest.json').drone;
   const model = readFileSync('public/models/' + MODELS.drone.file);
   const sha = data => createHash('sha256').update(data).digest('hex');
+  assert.equal(MODELS.drone.id, 'solar-lens/hly-v1');
   assert.equal(model.length, manifest.bytes);
   assert.equal(sha(model), manifest.sha256);
-  assert.equal(manifest.sha256, json('research/hly/hly-v2.json').sha256);
-  const cv = json('research/hly/v2-cross-validation.json');
-  assert.equal(cv.folds.length, 8);
-  assert.ok(cv.mean.pseudo.iou - cv.mean.traced.iou >= .01, 'release rule: at least 1 point mean IoU gain');
-  assert.ok(cv.folds.filter(f => f.pseudo.iou > f.traced.iou).length >= 5, 'release rule: at least 5 of 8 frames improve');
-  const previous = manifest.previous, v1 = readFileSync('public/models/' + previous.file);
-  assert.equal(sha(v1), previous.sha256);
-  assert.equal(previous.sha256, report.modelSha256);
+  assert.equal(manifest.sha256, report.modelSha256, 'v1 matches its published evaluation record');
   assert.equal(manifest.model, MODELS.drone.id);
   assert.equal(manifest.threshold, Number(MODELS.drone.threshold));
+  assert.equal(manifest.testTimeFlips, MODELS.drone.flips);
   assert.deepEqual(manifest.output_shape, [1,1,320,320]);
+  const [v2] = manifest.experiments;
+  assert.equal(v2.model, 'solar-lens/hly-v2');
+  assert.equal(sha(readFileSync('public/models/' + v2.file)), v2.sha256);
+  assert.equal(v2.sha256, json('research/hly/hly-v2.json').sha256);
+  // Why v1 returned: with four views, v2 did not clear the release rule against traced-only training.
+  const rows = json('research/hly/v2-flip-evaluation.json').rows;
+  const mean = kind => rows.filter(r => r.kind === kind).reduce((sum, r) => sum + r.flip4.iou, 0) / 8;
+  assert.ok(mean('pseudo') - mean('traced') < .01);
+  assert.ok(mean('traced') > mean('pseudo'));
 });
 
 test('marked frames distinguish held-out scores, training scores and manual roof groups', () => {

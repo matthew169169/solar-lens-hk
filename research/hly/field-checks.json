@@ -1,0 +1,17 @@
+{
+  "source": "User field-check boards (PDFs misnamed 'high-resolution wind forecast and flight impact assessment_2026-11-18_*.pdf') and WhatsApp field sheets",
+  "tmt_taipo_2026_11_16": {
+    "group_size_m": [6, 6], "photo_area_m2": 32500, "photo_area_note": "250 x 130 m, user estimate",
+    "groups": {"0585": 47, "0588": 35, "0590": 44, "0591": 42, "0597": 54, "0605": 38},
+    "density_reported": {"0585": 0.052, "0588": 0.039, "0590": 0.049, "0591": 0.047, "0597": 0.06, "0605": 0.042},
+    "village_area_m2": 140000, "village_area_note": "45,000 + 59,000 + 37,000 m2",
+    "assumed_mean_density": 0.047, "estimated_solar_area_m2": 6580,
+    "ten_year_old_area_m2": 1300, "module_area_m2": 1.5, "ten_year_old_panels": 870,
+    "replacement_share": 0.1, "panel_mass_kg": 15, "replacement_waste_kg": 1305
+  },
+  "hly_2026_11_12": {
+    "group_size_m": [7, 13],
+    "groups": {"0464": 3, "0469": 11, "0478": 27, "0488": 21, "0501": 13, "0510": 13, "0542": 52, "0577": 53},
+    "photo_size_note": "frame 542 about 370 x 250 m"
+  }
+}

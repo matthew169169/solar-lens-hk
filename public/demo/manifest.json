@@ -2,7 +2,7 @@
   "pairs": [
     {
       "id": "haeco",
-      "title": "HAECO \u00b7 Airport",
+      "title": "HAECO · Airport",
       "path": "demo/haeco.json",
       "olderYear": 2017,
       "newerYear": 2025
@@ -44,7 +44,7 @@
     },
     {
       "id": "tmt",
-      "title": "TMT",
+      "title": "Tai Mei Tuk · TMT",
       "path": "demo/tmt.json",
       "olderYear": 2016,
       "newerYear": 2026

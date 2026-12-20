@@ -28,7 +28,7 @@ from ultralytics import YOLO
 REPOSITORY = Path(__file__).resolve().parents[1]
 ROOT = REPOSITORY.parent
 OUT = REPOSITORY / 'public/demo'
-TITLES = {'haeco': 'HAECO · Airport', 'fairviewpark': 'Fairview Park', 'saikung': 'Sai Kung', 'tmt': 'TMT', 'taipo': 'Tai Po', 'yl': 'Yuen Long', 'cheungchau': 'Cheung Chau', 'honglokyuen': 'Hong Lok Yuen', 'lamma': 'Lamma Island', 'ymt': 'Yau Ma Tei', 'sheko': 'Shek O'}
+TITLES = {'haeco': 'HAECO · Airport', 'fairviewpark': 'Fairview Park', 'saikung': 'Sai Kung', 'tmt': 'Tai Mei Tuk · TMT', 'taipo': 'Tai Po', 'yl': 'Yuen Long', 'cheungchau': 'Cheung Chau', 'honglokyuen': 'Hong Lok Yuen', 'lamma': 'Lamma Island', 'ymt': 'Yau Ma Tei', 'sheko': 'Shek O'}
 MODEL_ID = 'finloop/yolov8s-seg-solar-panels'
 
 
