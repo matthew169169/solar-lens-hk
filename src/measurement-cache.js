@@ -15,7 +15,13 @@ function memoizeImage(calculate) {
   };
 }
 
-export const summary = memoizeImage(calculateSummary);
+// An empty detector output establishes zero candidates, not measured absence.
+// Keep raw geometry arithmetic separate from the values shown and exported.
+export const summary = memoizeImage((image, settings) => {
+  const measured = calculateSummary(image, settings);
+  return measured && !image.features.length
+    ? { ...measured, count:null, plan:null, face:null, coverage:null } : measured;
+});
 export const reviewedSummary = memoizeImage((image, settings) => calculateSummary(image && {
   ...image, features: image.features.filter(feature => feature.reviewed),
 }, settings));

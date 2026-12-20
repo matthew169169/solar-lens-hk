@@ -3,6 +3,7 @@ import { canvas } from './imagery.js';
 import { polygonArea } from './geometry.js';
 import { scanWorkload } from './scan-plan.js';
 import { modelFor } from './models.js';
+import { scanIssue } from './scan-safety.js';
 
 let worker, ready, loadedDetector, nextId = 0, generation = 0;
 const pending = new Map();
@@ -32,6 +33,8 @@ export async function detect(image, options, onProgress) {
   const runGeneration = generation;
   const checkCancelled = () => { if (generation !== runGeneration) throw new Error('Detection cancelled.'); };
   if (!image.read) throw new Error('The current photograph is not readable. Reattach its original file.');
+  const issue = scanIssue(image, options);
+  if (issue) throw new Error(issue.message);
   const detector = options.detector ?? 'aerial';
   const model = modelFor(options);
   onProgress(0, 'Loading ' + model.label + '…');
@@ -84,5 +87,5 @@ export async function detect(image, options, onProgress) {
   const minPixels = minimumRegionPixels(detector, scale, nativeGsd);
   // Outlines that could not be merged are kept whole; they may overlap a neighbour slightly.
   const features = [...merged, ...unmerged].filter(r => polygonArea(r) >= minPixels).map((rings, i) => ({ id: `A${String(i + 1).padStart(3, '0')}`, rings, score: null, count: null, reviewed: false, excluded: false, method: model.method }));
-  return { features, run: { model: model.id, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), maskEdges: 'interpolated', testTimeFlips: model.flips || 1, geometryFallbacks: clipFallbacks + unmerged.length, minRegionM2: detector === 'drone' || !nativeGsd ? null : MIN_REGION_M2, workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
+  return { features, run: { model: model.id, regionsBeforeFilter: merged.length + unmerged.length, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), maskEdges: 'interpolated', testTimeFlips: model.flips || 1, geometryFallbacks: clipFallbacks + unmerged.length, minRegionM2: detector === 'drone' || !nativeGsd ? null : MIN_REGION_M2, workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
 }

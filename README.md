@@ -2,6 +2,10 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Empty-scan recovery · v2.9
+
+If both dates for Hong Lok Yuen display zero, reload [Solar Lens](https://matthew169169.github.io/solar-lens-hk/) in the same browser and reopen the study. Keep browser storage intact. The app restores matching failed preview scans from the supplied aerial analysis. The recovered study has 100 older and 297 newer candidate regions before review. For a new survey scan, attach the original TIFFs and use **Aerial · YOLOv8s**. Use **Drone · HLY v2** for close overhead drone images. See the [diagnosis, full TIFF results and recovery guide](docs/releases/v2.9.md).
+
 ## Flipped views and sturdier geometry · v2.8
 
 The drone detector now averages four flipped views of every tile. In cross-validation on traced Hong Lok Yuen frames, this raised mean IoU for the shipped v2 setup from 63.1% to 64.2%, improving 7 of 8 frames. A floating-point failure in outline clipping could stop a photo from scanning; outlines are now snapped to a fine grid, and fallbacks keep every photo scannable. See the [v2.8 notes](docs/releases/v2.8.md).
@@ -55,7 +59,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs 81 tests covering flipped views, robust clipping, batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
+`npm test` runs 90 tests covering flipped views, robust clipping, batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
 
 ## Features
 
@@ -88,7 +92,7 @@ Detection processes the selected photograph. Its filename is shown beside **Resu
 
 Trials are never automatically persisted, added to the library, pooled into library totals/maps or included in a saved-library backup. **Save to data library** opts the current place into device-local autosaving; reviews of original places also autosave. Wait for **Saved on this device** before closing. A failed write offers **Retry save**; export a copy if device storage remains unavailable. Export one project JSON, or use **Data library → Back up saved work** for all saved studies. **Restore backup** validates the complete file and merges by study ID, keeping the most recently saved record for each ID; retain the original backup if device clocks differ.
 
-Original high-resolution files are not stored in exports or uploaded to a server. Reattach the same original to regain native detail. Identity checks use filename, dimensions and, when recorded, byte size and a SHA-256 digest of the first/last 64 KiB plus size. This is a sampled comparison, not a full-file integrity guarantee; older saved records may only have filename/dimensions. Saved previews can also be scanned, explicitly labelled **reduced preview**, with a working resolution no finer than the preview source. Use original imagery for counting physical modules.
+Original high-resolution files are not stored in exports or uploaded to a server. Reattach the same original to regain native detail. Identity checks use filename, dimensions and, when recorded, byte size and a SHA-256 digest of the first/last 64 KiB plus size. This is a sampled comparison, not a full-file integrity guarantee; older saved records may only have filename/dimensions. Supplied aerial previews require the original TIFF for a new scan. Reduced copies that would lose earlier full-detail work also require the original. Other eligible preview runs are labelled **reduced preview**. Use original imagery for counting physical modules.
 
 ## Measurement meaning
 

@@ -102,6 +102,19 @@ python research/hly/train_pseudo.py ../flight-data /tmp/hly-v2 --share .25 --ban
 
 Reviewed photos exported from the app (**Export results → Training labels**) can join training with `--reviewed export.json --reviewed-photos <folder>`. The script checks each photo against its exported fingerprint.
 
+## v2.8 · flipped views and two more configurations
+
+From v2.8 the app averages four flipped views per drone tile, and held-out frames are scored the same way ([flip_check.py](flip_check.py), [v2-flip-evaluation.json](v2-flip-evaluation.json)). For the shipped v2 setup, flips raised mean IoU from 63.1% to 64.2%. For the traced-only setup, they raised it from 60.8% to 64.9%. Under flips, two further configurations of the new flight were tried against a bar fixed in advance: at least 1 point over traced only, with 5 of 8 frames improving.
+
+| Configuration, with flips | Mean IoU | Frames better than traced only |
+| --- | ---: | ---: |
+| Traced only | 64.9% | |
+| v2: share 0.25, 3-pixel band | 64.2% | 5 of 8 |
+| Looser labels: aerial agreement at 0.20 | 63.4% | 5 of 8 |
+| Second round: v2 fold students as teachers | 64.7% | 5 of 8 |
+
+None passed, so `hly-v2` remains the app model. The two widest, densest frames (542 and 577) lose recall whenever the flight is added. Independent traced or reviewed frames from the 16 November flight are needed to judge it on similar villages. Run the second round with `--teacher-run <run B folder>` and looser labels with `--aerial-positive .2`.
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.

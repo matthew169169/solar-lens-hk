@@ -1,4 +1,5 @@
 import './style.css';
+import { emptyScan, emptyReason, estimatedScale, selectionIssue, needsAerial, suppliedPreview, recoverStudy, recoveryId } from './scan-safety.js';
 import { MODELS, comparisonWarning } from './models.js';
 import { layout } from './layout.js';
 import { calibrate } from './calibration.js';
@@ -107,6 +108,63 @@ function syncInputs() { $('#detector').value = state.settings.detector; $('#stud
 function download(data, name, type = 'application/json') { const url = URL.createObjectURL(new Blob([data], { type })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 3000); }
 function displayCount(s) { return !s ? '—' : `${s.estimated && s.count != null ? '≈ ' : ''}${number(s.count)}`; }
 function delta(a, b, digits = 0) { if (a == null || b == null) return 'Awaiting both results'; const v = b - a; return `${v >= 0 ? '+' : '−'}${number(Math.abs(v), digits)} since older photo`; }
+function selectedIssue() {
+  if (!state.images[state.active] && $('#scan-scope').value !== 'both') return null;
+  if (!state.images.some(Boolean)) return null;
+  return selectionIssue(planScan(state.images, state.active, $('#scan-scope').value), state.settings);
+}
+
+function showScanAdvice(current, issue) {
+  const attach = issue?.action === 'attach';
+  const wrongModel = state.settings.detector === 'drone' &&
+    (issue?.action === 'aerial' || (current && needsAerial(current)));
+  const recoverable = recoveryId({ id:state.projectId, datasetId:state.datasetId, images:state.images });
+  const recovered = current?.run?.recoveredPreview;
+  const missing = emptyScan(current);
+  const advice = $('#scan-advice');
+  advice.hidden = !current || state.busy || !(issue || missing || recoverable || recovered);
+  if (advice.hidden) return;
+  let title, body;
+  if (recoverable) {
+    title = 'The saved preview scan found no regions';
+    body = 'Retry to load the original aerial results for the affected photos. Existing outlines and reviews stay in place.';
+  } else if (missing) {
+    title = 'No regions detected · check the photo';
+    body = 'This scan cannot establish that the roof has no solar panels. ' + emptyReason(current.run);
+  } else if (wrongModel) {
+    title = 'Use the aerial detector for this survey';
+    body = 'Drone · HLY v2 is designed for close overhead images. It reduces this wide survey to 1,536 pixels or less. ' +
+      (attach ? 'Attach the original TIFF for a new aerial scan.' : 'Switch to Aerial · YOLOv8s before scanning.');
+  } else if (recovered) {
+    title = 'Aerial results recovered';
+    body = 'An earlier scan of the small preview found no regions. The outlines below come from the supplied aerial analysis. Review them before estimating panel counts.';
+  } else {
+    title = 'Original needed for a new scan';
+    body = issue?.message || '';
+  }
+  if (attach && issue.index !== state.active && (wrongModel || recovered)) body += ' The other photo needs its original for a paired scan.';
+  $('#scan-advice-title').textContent = title;
+  $('#scan-advice-body').textContent = body;
+  advice.classList.toggle('recovered', !!recovered && !wrongModel);
+  $('#use-aerial').hidden = !wrongModel;
+  $('#attach-scan').hidden = !attach;
+  $('#retry-recovery').hidden = !recoverable;
+  if (attach) $('#attach-scan').textContent = `Attach ${issue.index ? 'newer' : 'older'} original`;
+}
+function requestOriginal() {
+  const issue = selectedIssue();
+  if (issue?.action !== 'attach' || state.busy || state.loading.some(v => v !== false)) return;
+  const { index } = issue;
+  const image = state.images[index];
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.accept = '.tif,.tiff,.jpg,.jpeg,.png,.webp';
+  picker.onchange = () => {
+    if (state.images[index] === image && picker.files[0]) loadUpload(picker.files[0], index, true);
+  };
+  picker.click();
+}
+
 function renderMetrics() {
   updateSaveControls();
   for(const id of ['new-study','site-select','import-project','run-detection','live-sample','restore-library','restore-backup-button']){const el=$('#'+id);if(el)el.disabled=state.initializing||state.libraryBusy||state.busy;}
@@ -115,7 +173,7 @@ function renderMetrics() {
   const other = state.active === 0 ? 'Newer' : 'Older', current = state.images[state.active];
   const coverage = compareCoverage(state.images[0]?.meta, state.images[1]?.meta);
   const {reversed,mixedResolution}=comparisonQuality(state.images);
-  const mismatch = comparisonWarning(state.images);
+  const mismatch = state.images.some(emptyScan) ? 'A scan has no detections. Verify that photo before comparing results.' : comparisonWarning(state.images);
   const comparable=coverage.ok&&!reversed&&!mixedResolution&&!mismatch;
   const comparisonNote=reversed?'Photo dates appear reversed; correct their assignment.':mixedResolution?'Scan resolutions differ. Rescan at comparable detail before comparing.':mismatch||coverage.message;
   const unscaled = now && pixelAreaM2(current.meta) == null;
@@ -138,24 +196,44 @@ function renderMetrics() {
   $('#scan-target').innerHTML = state.images.some(Boolean) ? state.images.map((im,i)=>im?`<option value="${i}" ${state.active===i?'selected':''}>${i?'Newer':'Older'} · ${esc(im.name)}</option>`:'').join('') : '<option value="">Upload a photo first</option>';
   $('#scan-target').disabled = state.busy || !state.images.some(Boolean);
   $('#scan-scope').disabled = state.busy;
-  const runLabel = state.busy ? 'Detecting…' : $('#scan-scope').value === 'both' ? 'Detect both loaded photos' : 'Detect current photo';
+  const issue = selectedIssue();
+  const runLabel = state.busy ? 'Detecting…' : issue?.action === 'attach' ? 'Attach original to rescan'
+    : issue?.action === 'aerial' ? 'Use aerial detector' : $('#scan-scope').value === 'both' ? 'Detect both loaded photos' : 'Detect current photo';
   $('#run-detection').innerHTML = `${icon('scan')} ${runLabel}${state.busy ? '' : ' ' + icon('arrow')}`;
   $('#run-detection').setAttribute('aria-busy', String(state.busy));
   $('#results-for').textContent = current ? `Results for: ${current.name}` : 'No current photo selected';
-  $('#scan-source').textContent = current ? current.read ? 'Original attached · scans this photo locally' : 'Saved preview · scans this photo at preview resolution. Reattach the original for full detail.' : 'Your uploaded photo stays selected during detection.';
-  const preview=current?.previewSize|| (current ? previewDimensions(current.meta.width,current.meta.height):null);
-  const estimate=current?scanWorkload(current.meta,state.settings,current.read?1:Math.max(current.meta.width/preview.width,current.meta.height/preview.height,1)):null;
+  const estimate = current ? scanWorkload(current.meta,state.settings,estimatedScale(current)) : null;
+  const previous = current?.run;
+  const detectorLabel = Object.values(MODELS).find(m => m.id === previous?.model)?.label || previous?.model;
+  const detail = previous?.workingGsdM ? ' · ' + number(previous.workingGsdM,3) + ' m/pixel' : '';
+  if (!current) $('#scan-source').textContent = 'Choose a photo to scan on this device.';
+  else if (current.read) $('#scan-source').textContent = 'Original attached · scans this photo locally';
+  else if (suppliedPreview(current) && !emptyScan(current) && previous?.inferenceEngine) {
+    $('#scan-source').textContent = `Supplied aerial results${detail} · ${number(current.features.length)} regions before exclusions`;
+  } else $('#scan-source').textContent = 'Saved preview · original photo is not attached';
+  showScanAdvice(current, issue);
   const drone = state.settings.detector === 'drone';
   $('#detector').disabled = state.busy;
   $('#threshold-help').textContent = drone ? 'Pixel mask cutoff · default 0.50' : 'Box score cutoff · default 0.35';
   $('#gsd-help').textContent = drone ? 'Drone uses up to 1,536 px per long edge' : 'Balances detail and processing time';
   $('#scan-estimate').textContent=estimate?`Estimated workload: ${number(estimate.tiles)} tiles${estimate.workingGsdM?` · ${number(estimate.workingGsdM,3)} m/pixel`:' · image scale unknown'}. Processing time depends on photo size and this device.`:'';
   if (drone) $('#scan-estimate').textContent += ' Experimental drone model for overhead roof photos. Long edge capped at 1,536 px.';
+  if (issue?.action === 'attach') {
+    const image = state.images[issue.index], scale = estimatedScale(image);
+    const gsd = scanWorkload(image.meta,state.settings,scale).nativeGsd;
+    $('#scan-estimate').textContent = `${image.name} · ${gsd ? number(gsd * scale,3) + ' m/pixel' : 'reduced'} preview. Small arrays can disappear at this resolution.`;
+  }
   const run=current?.run;
-  if (now) {
-    const coverageText = unscaled ? 'Image scale unknown' : number(now.coverage, 2) + '% of image pixels included';
+  if (emptyScan(current)) {
+    $('#results-for').textContent += ' · No regions detected · panel count unknown';
+  } else if (now) {
+    const coverageText = unscaled ? 'Image scale unknown' : (now.coverage > 0 && now.coverage < 0.005 ? '<0.01' : number(now.coverage, 2)) + '% of image pixels included';
     const guidance = unscaled ? ' · Area needs a calibrated orthophoto' : '';
     $('#results-for').textContent += ' · ' + coverageText + guidance;
+  }
+  if (run && detectorLabel) {
+    const source = run.inferenceEngine ? 'supplied analysis' : run.source || 'saved analysis';
+    $('#results-for').textContent += ` · ${detectorLabel} · ${source}${detail}`;
   }
   $('#scan-details').hidden=!run;
   $('#scan-details-content').textContent=run?`${run.model || 'Detector unknown'} · ${run.source||run.inferenceEngine||'Saved AI results'} · ${number(run.tiles)} tiles${run.elapsedSeconds!=null?` · ${number(run.elapsedSeconds,2)} seconds`:''} · threshold ${run.confidenceThreshold??'—'}${run.maskEdges?` · ${run.maskEdges} mask edges`:''}${run.minRegionM2?` · regions ≥ ${run.minRegionM2} m²`:''}${run.testTimeFlips>1?` · ${run.testTimeFlips} flipped views`:''}${run.geometryFallbacks?` · ${run.geometryFallbacks} outlines needed a geometry fallback; check overlaps`:''}${run.workingGsdM?` · ${number(run.workingGsdM,3)} m/pixel`:''} · ${run.timestamp?new Date(run.timestamp).toLocaleString():'Date not recorded'}`:'';
@@ -279,7 +357,7 @@ function detachOriginal() {
   syncInputs();
 }
 const uploadVersions = [0,0];
-async function loadUpload(file,index) {
+async function loadUpload(file,index,reattachOnly=false) {
   if (!file || state.busy || state.initializing || state.libraryBusy) return;
   if(state.sampleLoading)return toast('Wait for the sample photos to load.');
   let loadedImage=null;workspaceEpoch++;studyVersion++; const token=++uploadVersions[index]; state.loading[index]=0; error('');renderImages();
@@ -288,10 +366,19 @@ async function loadUpload(file,index) {
     if(token!==uploadVersions[index]){releaseImage(im);return;}
     const existing=state.images[index];
     const reattach=isOriginalReattachment(existing,im);
+    if (reattachOnly && !reattach) {
+      releaseImage(im);
+      throw new Error(`Choose the matching original ${existing?.name}. The study was left unchanged.`);
+    }
     if (!reattach) detachOriginal();
     if(reattach){im.features=existing.features;im.analyzed=existing.analyzed;im.run=existing.run;im.date=existing.date;im.meta={...existing.meta,original:true};}
     releaseImage(existing);history.clear();state.tool='select';state.drawing=[];state.areaSelection.clear();loadedImage=reattach?null:im;state.images[index]=im;state.views[index]=null;state.active=index;state.mapPeriod=String(index);state.selected=null;state.page=0;
-    toast(reattach?'Original reattached. Reviews are preserved; use Detect current photo to rescan.':'Photo ready. Check the date, scale and location, then run detection.');
+    const switched = state.settings.detector === 'drone' && needsAerial(im);
+    if (switched) {
+      state.settings = normalizeSettings({detector:'aerial',threshold:MODELS.aerial.threshold},state.settings);
+      syncInputs();
+    }
+    toast(switched ? 'Aerial detector selected for this wide survey TIFF.' : reattach?'Original reattached. Reviews are preserved; use Detect current photo to rescan.':'Photo ready. Check the date, scale and location, then run detection.');
   } catch(e){if(token===uploadVersions[index])error(`Could not read the photograph: ${e.message}`);}
   finally{if(token===uploadVersions[index]){state.loading[index]=false;render();save();if(loadedImage && loadedImage===state.images[index] && $('#auto-detect').checked){autoScans.set(index,state.images[index]);drainAutoScans();}}}
 }
@@ -391,6 +478,8 @@ function selectPhoto(index) {
 async function runDetection({index=state.active,scope=$('#scan-scope').value}={}) {
   if (state.busy || state.loading.some(v=>v!==false)) return toast('Wait for the current photo operation to finish.');
   let pending;try{pending=planScan(state.images,index,scope);}catch(e){return toast(e.message);}
+  const issue = selectionIssue(pending,state.settings);
+  if (issue) return toast(issue.message);
   const generation=++scanGeneration;state.busy=true;render();$('#run-detection').disabled=true;$('#new-study').disabled=true;$('#site-select').disabled=true;$('#progress').hidden=false;error('');
   const projectId=state.projectId;const before=pending.map(({image})=>({image,features:image.features,run:image.run,analyzed:image.analyzed}));
   $('#progress-value').value=0;$('#progress-percent').textContent='0%';
@@ -410,6 +499,8 @@ async function runDetection({index=state.active,scope=$('#scan-scope').value}={}
     const after=pending.map(({image})=>({image,features:image.features,run:image.run,analyzed:image.analyzed}));
     const apply=items=>items.forEach(({image,...values})=>Object.assign(image,values));
     history.add({label:'scan results',undo:()=>apply(before),redo:()=>apply(after)});resetReviewFilters();render();save();
+    const noRegions = results.findIndex(r => !r.features.length);
+    if (noRegions >= 0) return toast(`No regions detected in ${pending[noRegions].image.name}. ${emptyReason(results[noRegions].run)}`);
     toast(`Detection complete for ${pending.map(p=>p.image.name).join(', ')}. ${results.some(r=>r.run.source==='reduced preview')?'Preview resolution used; reattach originals for more detail. ':''}Review the outlines.`);
   }catch(e){error(e.message==='Detection cancelled.'?'Detection cancelled. Previous results were preserved.':`Detection could not finish: ${e.message}`);}
   finally{state.busy=false;render();$('#run-detection').disabled=false;$('#new-study').disabled=false;$('#site-select').disabled=false;$('#progress').hidden=true;drainAutoScans();}
@@ -418,7 +509,14 @@ async function runDetection({index=state.active,scope=$('#scan-scope').value}={}
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => $(`#${b.dataset.close}`).close());
 $('#study-title').onchange = e => { workspaceEpoch++;state.title = e.target.value.slice(0, 160); save(); };
-$('#run-detection').onclick = ()=>runDetection();
+$('#attach-scan').onclick = requestOriginal;
+$('#use-aerial').onclick = () => changeDetector('aerial');
+$('#run-detection').onclick = () => {
+  const issue = selectedIssue();
+  if (issue?.action === 'attach') return requestOriginal();
+  if (issue?.action === 'aerial') return changeDetector('aerial');
+  return runDetection();
+};
 $('#scan-target').onchange=e=>selectPhoto(Number(e.target.value));
 $('#scan-scope').onchange=renderMetrics;
 $('#flight-link').onclick=()=>setTab('flight');
@@ -538,7 +636,21 @@ $('#export-csv').onclick = () => {
   if (rows.length === 1) return toast('Run detection or draw an area before exporting.'); download(rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'solar-lens-measurements.csv', 'text/csv;charset=utf-8');
 };
 $('#import-project').onclick = () => { if (!state.busy && !state.loading.some(v=>v!==false)) $('#project-file').click(); };
-$('#project-file').onchange = async e => { const f = e.target.files[0]; if (!f || state.busy || state.initializing || state.libraryBusy || state.loading.some(v=>v!==false)) return; workspaceEpoch++;studyVersion++;try { if (f.size > 80e6) throw new Error('Project file is too large (maximum 80 MB).'); const data=JSON.parse(await f.text());validateProject(data);restore({...data,id:crypto.randomUUID(),datasetId:null,saveMode:'trial'});toast('Project opened as a trial. Choose Save to data library to keep it here.'); } catch (e) { error(`Could not open project: ${e.message}`); } e.target.value = ''; };
+$('#project-file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file || state.busy || state.initializing || state.libraryBusy || state.loading.some(v => v !== false)) return;
+  const version = ++workspaceEpoch;
+  studyVersion++;
+  try {
+    if (file.size > 80e6) throw new Error('Project file is too large (maximum 80 MB).');
+    const data = await repairSavedProject(validateProject(JSON.parse(await file.text())));
+    if (version !== workspaceEpoch || state.busy) return;
+    restore({ ...data, id:crypto.randomUUID(), datasetId:null, saveMode:'trial' });
+    setTab('overview');
+    toast('Project opened as a trial. Choose Save to data library to keep it here.');
+  } catch (e) { error(`Could not open project: ${e.message}`); }
+  finally { e.target.value = ''; }
+};
 $('#new-study').onclick = () => { if (state.busy || state.sampleLoading || state.initializing || state.libraryBusy) return;$('#new-study-name').value='';$('[name="new-save-mode"][value="trial"]').checked=true;$('#new-study-dialog').showModal(); };
 $('#new-study-form').onsubmit=e=>{
  e.preventDefault();if(state.busy||state.initializing||state.libraryBusy)return;
@@ -552,6 +664,48 @@ $('#save-study').onclick=async()=>{
  if(state.tab==='studies')renderStudies();
  toast(saves.pending?'Save failed. Retry save or export a project copy.':'Place saved to your data library. Future changes save automatically.');
 };
+// Legacy 2.8 and earlier could overwrite full-detail results with an empty
+// preview rescan. Resolve only the matching entries from the bundled study.
+async function repairSavedProject(data) {
+  const id = recoveryId(data);
+  if (!id) return data;
+  try {
+    const response = await fetch(new URL(`demo/${id}.json`, document.baseURI), { signal:AbortSignal.timeout(10000) });
+    if (!response.ok) return data;
+    const reference = validateProject({ ...await response.json(), version:1 });
+    return recoverStudy(data, reference);
+  } catch { return data; } // Offline or invalid reference. Keep the save and offer retry.
+}
+
+async function repairLibrary() {
+  const candidates = state.projects.filter(recoveryId);
+  if (!candidates.length) return [];
+  const updated = await Promise.all(candidates.map(repairSavedProject));
+  const changed = updated.filter((record, i) => record !== candidates[i]);
+  const byId = new Map(changed.map(project => [project.id,project]));
+  state.projects = state.projects.map(project => byId.get(project.id) || project);
+  return changed;
+}
+
+$('#retry-recovery').onclick = async () => {
+  if (state.busy || state.initializing || state.loading.some(v => v !== false)) return;
+  const before = serialize(), version = workspaceEpoch, updatedAt = state.updatedAt;
+  $('#retry-recovery').disabled = true;
+  try {
+    const after = await repairSavedProject(before);
+    if (version !== workspaceEpoch || updatedAt !== state.updatedAt || state.busy) return;
+    if (before === after) return error('The matching supplied results could not be loaded. Check your connection or attach the original photo.');
+    // Apply only to slots still empty, retaining runtime readers and undo history.
+    after.images.forEach((image, index) => {
+      const live = state.images[index];
+      if (image !== before.images[index] && emptyScan(live) && live.run === before.images[index].run)
+        Object.assign(live, { features:image.features, run:image.run });
+    });
+    state.settings = normalizeSettings(after.settings);
+    syncInputs(); resetReviewFilters(); render(); save(); error('');
+  } finally { $('#retry-recovery').disabled = false; }
+};
+
 let studyVersion=0;
 async function loadDemo(id) {
   if(state.busy||state.initializing||state.libraryBusy||state.loading.some(v=>v!==false))return toast('Finish the current operation before changing studies.');
@@ -560,7 +714,7 @@ async function loadDemo(id) {
     const saved=state.projects.find(p=>p.id===id||p.datasetId===id);
     const item=state.manifest.find(p=>p.id===id);
     let data;
-    if(saved)data=structuredClone(saved);
+    if(saved)data=await repairSavedProject(structuredClone(saved));
     else{if(!item)return;const res=await fetch(new URL(item.path,document.baseURI));if(!res.ok)throw new Error('Could not load this study. Try again.');data={...await res.json(),id:`dataset-${id}`,datasetId:id,version:1,settings:{...state.settings,detector:'aerial',threshold:MODELS.aerial.threshold}};}
     if(version!==studyVersion)return;
     restore(data);save();$('#site-select').value=data.datasetId||'';if(state.tab!=='solar')setTab('overview');
@@ -604,7 +758,7 @@ async function renderStudies(){
   }catch(e){$('#library-count').textContent='Data unavailable';$('#study-cards').textContent=e.message;}
 }
 $('#export-all').onclick=async()=>{
- try{const studies=filteredStudies(await getStudies());if(!studies.length)return toast('No studies to export.');const rows=[['site','period','date','data_status','candidate_regions','panel_count','count_contains_estimates','plan_area_m2','face_area_m2','global_tilt_deg','global_module_area_m2','reviewed_regions','included_image_percent','model','threshold']];for(const p of studies)for(const [i,im]of p.images.entries()){const m=summary(im,projectSettings(p,state.settings));rows.push([p.title,i?'newer':'older',im?.date,p.unavailable?'temporarily unavailable':'available',m?.arrays,m?.count,m?.estimated,m?.plan,m?.face,projectSettings(p,state.settings).tilt,projectSettings(p,state.settings).moduleArea,m?.reviewed,m?.coverage,im?.run?.model,im?.run?.confidenceThreshold]);}download(rows.map(r=>r.map(csvCell).join(',')).join('\r\n'),'solar-lens-library-summary.csv','text/csv;charset=utf-8');}catch(e){error(e.message);}
+ try{const studies=filteredStudies(await getStudies());if(!studies.length)return toast('No studies to export.');const rows=[['site','period','date','data_status','candidate_regions','panel_count','count_contains_estimates','plan_area_m2','face_area_m2','global_tilt_deg','global_module_area_m2','reviewed_regions','included_image_percent','model','threshold']];for(const p of studies)for(const [i,im]of p.images.entries()){const m=summary(im,projectSettings(p,state.settings));rows.push([p.title,i?'newer':'older',im?.date,p.unavailable?'temporarily unavailable':emptyScan(im)?'no detections - unverified':'available',m?.arrays,m?.count,m?.estimated,m?.plan,m?.face,projectSettings(p,state.settings).tilt,projectSettings(p,state.settings).moduleArea,m?.reviewed,m?.coverage,im?.run?.model,im?.run?.confidenceThreshold]);}download(rows.map(r=>r.map(csvCell).join(',')).join('\r\n'),'solar-lens-library-summary.csv','text/csv;charset=utf-8');}catch(e){error(e.message);}
 };
 $('#export-all-geojson').onclick=async()=>{try{const studies=filteredStudies(await getStudies());const data=libraryGeojson(studies,state.settings);if(!data.features.length)return toast('No located outlines are available.');download(JSON.stringify(data),'solar-lens-library-outlines.geojson','application/geo+json');toast(`${data.features.length} located outlines exported. ${data.skipped_unlocated_ids.length} unlocated areas omitted.`);}catch(e){error(e.message);}};
 $('#area-search').oninput=e=>{state.areaSelection.clear();state.areaSearch=e.target.value;state.page=0;renderInventory();};
@@ -628,7 +782,14 @@ $('#library-file').onchange=async e=>{const file=e.target.files[0];if(!file)retu
   if(file.size>80e6)throw new Error('Backup is too large (maximum 80 MB).');
   const data=JSON.parse(await file.text());if(state.busy||state.loading.some(v=>v!==false))throw new Error('Finish the current photo operation and restore the backup again.');
   const approved={...data,projects:Array.isArray(data.projects)?data.projects.map(p=>({...p,saveMode:'saved'})):data.projects};
-  const before=state.projects.find(p=>p.id===state.projectId),merged=mergeLibrary(state.projects,approved);state.projects=merged;
+  const before = state.projects.find(p => p.id === state.projectId);
+  // Validate the entire import and resolve conflicts before attempting recovery.
+  const candidates = mergeLibrary(state.projects, approved);
+  const version = workspaceEpoch;
+  const repaired = await Promise.all(candidates.map(repairSavedProject));
+  if (version !== workspaceEpoch || state.busy) throw new Error('The workspace changed. Restore the backup again.');
+  const merged = mergeLibrary(state.projects,{ ...approved,projects:repaired });
+  state.projects = merged;
   const active=merged.find(p=>p.id===state.projectId);if(active&&active!==before)restore(structuredClone(active));
   await saves.enqueueAll(merged,state.saveMode==='saved'?serialize():null);
   if(!saves.pending){await forgetRemoved(await database(),merged.map(p=>p.id));state.removed=state.removed.filter(r=>!merged.some(p=>p.id===r.id));}
@@ -690,7 +851,11 @@ async function initialize(){
    }
   }catch(e){error(`Local library could not be prepared: ${e.message}. You can still run trials and export project files.`);}
  };
- await Promise.all([loadManifest(),storage()]);state.initializing=false;render();if(state.tab==='studies')renderStudies();if(epoch!==workspaceEpoch)return;
+ await Promise.all([loadManifest(),storage()]);
+ const repairs = await repairLibrary();
+ if (current) current = state.projects.find(p => p.id === current.id) || current;
+ if (repairs.length) await saves.enqueueAll(repairs, current);
+ state.initializing=false;render();if(state.tab==='studies')renderStudies();if(epoch!==workspaceEpoch)return;
  if(current){try{restore(current);if(current.images.some(Boolean)&&!state.projects.some(p=>p.id===state.projectId))state.projects.push(serialize());return;}catch{error('The last project could not be restored. Other saved studies remain in the library.');}}
  const first=state.manifest.find(p=>p.id==='haeco')||state.manifest[0];if(first){$('#site-select').value=first.id;await loadDemo(first.id);}
 }

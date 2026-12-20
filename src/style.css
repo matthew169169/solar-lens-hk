@@ -37,3 +37,16 @@ td small.small-region{color:#a4673b;font-weight:500}
 #run-detection[aria-busy="true"]>.icon{animation:scan-pulse 1.2s ease-in-out infinite}
 @keyframes scan-pulse{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){#run-detection[aria-busy="true"]>.icon{animation:none}}
+.scan-advice {
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:14px 16px; margin:0 0 14px; border-radius:12px;
+  background:#fff6df; border:1px solid #e9d8ab; color:#664915;
+  font-size:13px; overflow-wrap:anywhere;
+}
+.scan-advice.recovered { background:#e8f4e9; border-color:#c6dec9; color:#174936; }
+.scan-advice p { font-size:12px; line-height:1.5; margin:4px 0 0; color:inherit; max-width:700px; }
+.scan-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.scan-actions .button { color:var(--ink); }
+.scan-info, .results-for { min-width:0; overflow-wrap:anywhere; }
+@media(max-width:1100px) { .scan-advice { align-items:flex-start; flex-direction:column; gap:10px; } }
+@media(max-width:620px) { #run-detection { white-space:normal; } }
