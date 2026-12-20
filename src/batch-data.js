@@ -43,12 +43,64 @@ export function batchTotals(rows) {
     failed: rows.filter(row => row.status === 'failed').length, regions: scanned.reduce((sum, row) => sum + row.regions, 0), meanCoverage: mean };
 }
 
-export function batchCsv(rows) {
-  const header = ['photo', 'capture_date', 'width_px', 'height_px', 'status', 'sky_share_top', 'regions', 'coverage_pct', 'plan_area_m2', 'model', 'threshold', 'working_gsd_m', 'elapsed_s', 'note'];
+export function batchCsv(rows, field = {}) {
+  const header = ['photo', 'capture_date', 'width_px', 'height_px', 'status', 'sky_share_top', 'regions', 'coverage_pct', 'plan_area_m2', 'model', 'threshold', 'working_gsd_m', 'elapsed_s', 'note', 'field_groups', 'field_density_pct'];
   const round = (n, d) => Number.isFinite(n) ? +n.toFixed(d) : null;
   const lines = rows.map(row => [row.name, row.date, row.width, row.height, row.status, round(row.sky, 3), row.status === 'scanned' ? row.regions : null,
-    round(row.coverage, 4), round(row.plan, 2), row.run?.model, row.run?.confidenceThreshold, row.run?.workingGsdM, row.run?.elapsedSeconds, row.note || '']);
+    round(row.coverage, 4), round(row.plan, 2), row.run?.model, row.run?.confidenceThreshold, row.run?.workingGsdM, row.run?.elapsedSeconds, row.note || '',
+    Number.isFinite(row.fieldGroups) ? row.fieldGroups : null, round(100 * fieldDensity(row.fieldGroups, field.groupSize, field.photoArea), 3)]);
   return [header, ...lines].map(line => line.map(csvCell).join(',')).join('\r\n');
+}
+
+// The field-sheet method: count roof groups with panels in a photo, multiply by an
+// assumed group size, and divide by the photo's ground area. A model's coverage
+// (solar pixels ÷ photo pixels) estimates the same ratio without needing a scale.
+// On six 16 Nov frames, v1 regions matched field groups within 5% (research/hly/field_check.py).
+export function fieldDensity(groups, groupSize, photoArea) {
+  const [w, h] = groupSize || [];
+  if (!Number.isFinite(groups) || groups < 0 || !(w > 0) || !(h > 0) || !(photoArea > 0)) return null;
+  return groups * w * h / photoArea;
+}
+
+const average = values => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+function correlation(xs, ys) {
+  if (xs.length < 3) return null;
+  const mx = average(xs), my = average(ys);
+  let sxy = 0, sxx = 0, syy = 0;
+  xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; });
+  return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null;
+}
+
+// Mean model density over scanned photos, and the comparison with any field counts.
+export function fieldSummary(rows, { groupSize, photoArea } = {}) {
+  const scanned = rows.filter(r => r.status === 'scanned' && Number.isFinite(r.coverage));
+  const checked = scanned.filter(r => Number.isFinite(r.fieldGroups))
+    .map(r => ({ model: r.coverage / 100, field: fieldDensity(r.fieldGroups, groupSize, photoArea), regions: r.regions, groups: r.fieldGroups }))
+    .filter(r => r.field != null);
+  const groups = checked.reduce((n, r) => n + r.groups, 0);
+  return {
+    photos: scanned.length,
+    modelDensity: average(scanned.map(r => r.coverage / 100)),
+    checked: checked.length,
+    fieldDensity: average(checked.map(r => r.field)),
+    checkedModelDensity: average(checked.map(r => r.model)),
+    meanAbsError: average(checked.map(r => Math.abs(r.model - r.field))),
+    correlation: correlation(checked.map(r => r.model), checked.map(r => r.field)),
+    regionsPerGroup: groups > 0 ? checked.reduce((n, r) => n + r.regions, 0) / groups : null,
+  };
+}
+
+// Scale a solar density up to a whole village, then to panels and replacement waste.
+// Every input is a user assumption; anything missing leaves its outputs unknown.
+export function villageEstimate({ density, villageArea, moduleArea, olderArea, replaceShare, panelMass }) {
+  const positive = n => Number.isFinite(n) && n > 0;
+  if (!positive(density) || density > 1 || !positive(villageArea)) return null;
+  const solarArea = density * villageArea;
+  const panels = positive(moduleArea) ? solarArea / moduleArea : null;
+  const olderPanels = positive(olderArea) && positive(moduleArea) ? olderArea / moduleArea : null;
+  const replaced = olderPanels != null && Number.isFinite(replaceShare) && replaceShare >= 0 && replaceShare <= 100 ? olderPanels * replaceShare / 100 : null;
+  const wasteKg = replaced != null && positive(panelMass) ? replaced * panelMass : null;
+  return { solarArea, panels, olderPanels, replaced, wasteKg };
 }
 
 // Reviewed outlines in original-photo pixels, for model training. Excluded areas

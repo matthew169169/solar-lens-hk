@@ -179,7 +179,9 @@ function renderMetrics() {
   const unscaled = now && pixelAreaM2(current.meta) == null;
   const loaded = state.images.filter(Boolean).length;
   const notComparable = !loaded ? 'Add a photo to begin' : loaded===1?'Single-photo scan':coverage.ok?'Comparison needs checking':'Match coverage to compare';
-  const change = comparable ? delta(older?.count, newer?.count) : notComparable;
+  // With tilt blank, face area and area-based counts are unknown: say why instead of "awaiting".
+  const tiltNeeded = state.settings.tilt === '' && older?.arrays != null && newer?.arrays != null && (older.count == null || newer.count == null);
+  const change = comparable ? tiltNeeded ? 'Set a tilt to estimate counts' : delta(older?.count, newer?.count) : notComparable;
   const areaChange = comparable ? delta(older?.plan, newer?.plan, 1) : notComparable;
   const trend = (a, b) => comparable && a != null && b != null && b < a ? ' decrease' : '';
   $('#metrics').innerHTML = `

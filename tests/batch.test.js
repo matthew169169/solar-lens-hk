@@ -95,3 +95,33 @@ test('excluding a candidate without reviewing it leaves its training status unkn
   assert.equal(corrected.excluded[0].reviewed, true);
   assert.deepEqual(corrected.unreviewed, []);
 });
+
+test('field density follows the field sheet, and the village estimate reproduces its worked example', async () => {
+  const { fieldDensity, fieldSummary, villageEstimate } = await import('../src/batch-data.js');
+  // Frame 585: 47 groups of 6 × 6 m in a 32,500 m² photo.
+  assert.ok(Math.abs(fieldDensity(47, [6, 6], 32500) - .05206) < 1e-5);
+  assert.equal(fieldDensity(47, [6, 6], 0), null);
+  assert.equal(fieldDensity(NaN, [6, 6], 32500), null);
+  const rows = [
+    { status: 'scanned', coverage: 5.6, regions: 46, fieldGroups: 47 },
+    { status: 'scanned', coverage: 4.43, regions: 34, fieldGroups: 35 },
+    { status: 'scanned', coverage: 4.44, regions: 42, fieldGroups: 42 },
+    { status: 'scanned', coverage: 3.0, regions: 20 },
+    { status: 'oblique', fieldGroups: 10 },
+  ];
+  const s = fieldSummary(rows, { groupSize: [6, 6], photoArea: 32500 });
+  assert.equal(s.photos, 4);
+  assert.equal(s.checked, 3);
+  assert.ok(Math.abs(s.modelDensity - (5.6 + 4.43 + 4.44 + 3) / 400) < 1e-12);
+  assert.ok(Math.abs(s.regionsPerGroup - 122 / 124) < 1e-12);
+  assert.ok(s.correlation > .5 && s.correlation <= 1);
+  assert.equal(fieldSummary(rows, {}).checked, 0, 'no group size or photo area: no field density');
+  // The sheet: mean density 0.047 over 140,000 m²; 1,300 m² of ten-year-old panels at 1.5 m², 10% replaced, 15 kg each.
+  const v = villageEstimate({ density: .047, villageArea: 140000, moduleArea: 1.5, olderArea: 1300, replaceShare: 10, panelMass: 15 });
+  assert.ok(Math.abs(v.solarArea - 6580) < 1e-9);
+  assert.ok(Math.abs(v.olderPanels - 866.67) < .01);
+  assert.ok(Math.abs(v.replaced - 86.667) < .001);
+  assert.ok(Math.abs(v.wasteKg - 1300) < 1e-9);
+  assert.equal(villageEstimate({ density: .047, villageArea: 0 }), null);
+  assert.equal(villageEstimate({ density: .047, villageArea: 140000, moduleArea: 1.5 }).wasteKg, null);
+});

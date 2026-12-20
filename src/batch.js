@@ -5,7 +5,7 @@ import { normalizeSettings } from './project-data.js';
 import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
 import { detect } from './detector.js';
 import { summary } from './geometry.js';
-import { skyShare, looksOblique, batchFiles, sortRows, batchTotals, batchCsv, modelFailure } from './batch-data.js';
+import { skyShare, looksOblique, batchFiles, sortRows, batchTotals, batchCsv, modelFailure, fieldSummary, villageEstimate } from './batch-data.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n, digits = 0) => Number.isFinite(n) ? n.toLocaleString('en', { maximumFractionDigits: digits }) : '—';
@@ -36,9 +36,29 @@ export function mountBatch(page, hooks) {
         <label>Order<select id="batch-order"><option value="flight">Flight order</option><option value="coverage">Highest coverage</option><option value="regions">Most regions</option></select></label></div>
         <div class="batch-plot" id="batch-plot" aria-hidden="true"></div>
         <p class="small-note">Bars show the share of each photo covered by detected solar regions. Overlapping photos can show the same roofs, so do not add them up.</p></div>
+      <div class="batch-plot-card batch-field">
+        <div class="eyebrow">FIELD CHECK · SOLAR DENSITY</div><h3>Compare with a field sheet</h3>
+        <p class="small-note">Solar density is panel area ÷ photo area. The model's density is its coverage, so it needs no scale. To check it against a field sheet, enter the roof groups counted on each photo in the table below, with the group size and photo ground area used on the sheet.</p>
+        <div class="batch-field-grid">
+          <label>Group size (m)<span class="input-pair"><input id="field-w" type="number" min="0" step="any" value="6" aria-label="Group width in metres" /> × <input id="field-h" type="number" min="0" step="any" value="6" aria-label="Group length in metres" /></span></label>
+          <label>Photo ground area (m²)<input id="field-area" type="number" min="0" step="any" placeholder="For example 32500" /></label>
+        </div>
+        <p class="batch-field-result" id="field-summary" role="status"></p>
+        <div class="eyebrow">VILLAGE ESTIMATE</div><h3>Scale density to a whole area</h3>
+        <p class="small-note">Mean density × village area gives panel area. Module area turns that into panels. For replacement, enter the area of older panels, such as the older survey's footprint, with the share replaced and the mass of one panel. Every value is your assumption.</p>
+        <div class="batch-field-grid">
+          <label>Density to use<select id="village-source"><option value="model">Model mean</option><option value="field">Field-sheet mean</option></select></label>
+          <label>Village area (m²)<input id="village-area" type="number" min="0" step="any" placeholder="For example 140000" /></label>
+          <label>Module area (m²)<input id="village-module" type="number" min="0" step="any" value="1.5" /></label>
+          <label>Older panels' area (m²)<input id="village-older" type="number" min="0" step="any" placeholder="For example 1300" /></label>
+          <label>Share replaced (%)<input id="village-share" type="number" min="0" max="100" step="any" value="10" /></label>
+          <label>Mass per panel (kg)<input id="village-mass" type="number" min="0" step="any" value="15" /></label>
+        </div>
+        <p class="batch-field-result" id="village-result" role="status"></p>
+      </div>
       <div class="inventory-card"><div class="inventory-heading"><div><div class="eyebrow">EVERY PHOTO</div><h2>Batch results</h2><p>Open a photo to review its outlines, trace missed panels and export it.</p></div>
         <button class="button small" id="batch-csv">Export CSV ↓</button></div>
-        <div class="table-scroll"><table class="batch-table"><thead><tr><th>Photo</th><th>Date</th><th>Status</th><th>Regions</th><th>Coverage</th><th></th></tr></thead><tbody id="batch-rows"></tbody></table></div></div>
+        <div class="table-scroll"><table class="batch-table"><thead><tr><th>Photo</th><th>Date</th><th>Status</th><th>Regions</th><th>Coverage</th><th>Field groups</th><th></th></tr></thead><tbody id="batch-rows"></tbody></table></div></div>
     </section>`;
   const el = id => page.querySelector('#' + id);
   let files = [], rows = [], running = false, stop = false, lastDraw = 0;
@@ -56,7 +76,29 @@ export function mountBatch(page, hooks) {
   el('batch-files').onchange = e => { pick(e.target.files); e.target.value = ''; };
   el('batch-folder').onchange = e => { pick(e.target.files); e.target.value = ''; };
   el('batch-order').onchange = render;
-  el('batch-csv').onclick = () => hooks.download('\uFEFF' + batchCsv(rows), 'solar-lens-batch.csv', 'text/csv;charset=utf-8');
+  el('batch-csv').onclick = () => hooks.download('\uFEFF' + batchCsv(rows, fieldSettings()), 'solar-lens-batch.csv', 'text/csv;charset=utf-8');
+  const num = id => el(id).value === '' ? NaN : Number(el(id).value);
+  const fieldSettings = () => ({ groupSize: [num('field-w'), num('field-h')], photoArea: num('field-area') });
+  const pct = d => `${(100 * d).toFixed(2)}%`;
+  // Field comparison and village estimate redraw on their own, so typing never loses focus.
+  function updateField() {
+    const s = fieldSummary(rows, fieldSettings());
+    el('field-summary').textContent = !s.photos ? 'Scan photos to see their solar density.'
+      : `Model mean density ${pct(s.modelDensity)} over ${s.photos} scanned photo${s.photos > 1 ? 's' : ''}. ` + (s.checked
+        ? `On the ${s.checked} photo${s.checked > 1 ? 's' : ''} with field counts: field ${pct(s.fieldDensity)}, model ${pct(s.checkedModelDensity)}, mean difference ${(100 * s.meanAbsError).toFixed(2)} points` +
+          `${s.correlation != null ? `, correlation ${s.correlation.toFixed(2)}` : ''}${s.regionsPerGroup != null ? `, ${s.regionsPerGroup.toFixed(2)} model regions per field group` : ''}.`
+        : 'Enter field groups in the table, plus the group size and photo ground area, to compare.');
+    const density = el('village-source').value === 'field' ? s.fieldDensity : s.modelDensity;
+    const v = villageEstimate({ density, villageArea: num('village-area'), moduleArea: num('village-module'), olderArea: num('village-older'), replaceShare: num('village-share'), panelMass: num('village-mass') });
+    el('village-result').textContent = density == null ? (el('village-source').value === 'field' ? 'Enter field counts to use the field-sheet density.' : 'Scan photos first.')
+      : !v ? 'Enter the village area.'
+      : `≈ ${fmt(v.solarArea)} m² of panels at ${pct(density)} density` + (v.panels != null ? ` · ≈ ${fmt(v.panels)} panels` : '') +
+        (v.olderPanels != null ? ` · older panels ≈ ${fmt(v.olderPanels)}` : '') + (v.replaced != null ? ` · ≈ ${fmt(v.replaced)} replaced` : '') +
+        (v.wasteKg != null ? ` · ≈ ${fmt(v.wasteKg)} kg (${fmt(v.wasteKg / 1000, 1)} t) of panels` : '') +
+        '. Photos can overlap and the density is a mean, so treat this as a rough screening figure.';
+  }
+  for (const id of ['field-w', 'field-h', 'field-area', 'village-area', 'village-module', 'village-older', 'village-share', 'village-mass']) el(id).oninput = updateField;
+  el('village-source').onchange = updateField;
   el('batch-cancel').onclick = () => { stop = true; el('batch-cancel').disabled = true; el('batch-cancel').textContent = 'Stopping…'; };
 
   function render() {
@@ -85,8 +127,15 @@ export function mountBatch(page, hooks) {
       return `<tr data-batch-row="${i}" class="${row.status}"><td><div class="batch-photo">${row.thumb ? `<img src="${row.thumb}" alt="" loading="lazy" />` : '<span class="batch-thumb"></span>'}<span><strong>${esc(row.name)}</strong><small>${row.width ? `${fmt(row.width)} × ${fmt(row.height)} px` : ''}${Number.isFinite(row.sky) ? ` · sky ${(row.sky * 100).toFixed(0)}%` : ''}</small></span></div></td>
         <td>${esc(row.date || '—')}</td><td><span class="status-pill ${row.status === 'scanned' ? 'reviewed' : row.status === 'failed' ? 'excluded' : ''}">${STATUS[row.status]}</span>${row.note ? `<small class="batch-note">${esc(row.note)}</small>` : ''}</td>
         <td>${row.status === 'scanned' ? fmt(row.regions) : '—'}</td><td>${row.status === 'scanned' ? `${row.coverage.toFixed(2)}%` : '—'}</td>
+        <td>${row.status === 'scanned' ? `<input class="field-groups" type="number" min="0" step="1" data-field-groups="${i}" value="${Number.isFinite(row.fieldGroups) ? row.fieldGroups : ''}" aria-label="Field roof groups for ${esc(row.name)}" ${running ? 'disabled' : ''} />` : ''}</td>
         <td><button class="review-button" data-batch-open="${i}" ${running ? 'disabled' : ''}>Open ${row.status === 'scanned' ? 'results' : 'photo'} →</button></td></tr>`;
     }).join('');
+    page.querySelectorAll('[data-field-groups]').forEach(input => input.oninput = () => {
+      const value = input.value === '' ? NaN : Number(input.value);
+      rows[+input.dataset.fieldGroups].fieldGroups = Number.isInteger(value) && value >= 0 ? value : undefined;
+      updateField();
+    });
+    updateField();
     page.querySelectorAll('[data-batch-open]').forEach(b => b.onclick = () => {
       const row = rows[+b.dataset.batchOpen];
       hooks.openPhoto(row.file, row.status === 'scanned' ? { features: row.features, run: row.run, detector: row.detector } : null);

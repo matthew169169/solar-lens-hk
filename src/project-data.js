@@ -8,16 +8,22 @@ export function normalizeSettings(input = {}, fallback = defaults) {
     modelFor(input);
     result.detector = input.detector;
   }
+  // Messages name the field as the user sees it, with its allowed range.
+  const ranges = {
+    tilt: 'Panel tilt must be between 0 and 80 degrees. Leave it blank if the tilt is unknown.',
+    moduleArea: 'Module area must be between 0.1 and 20 m².',
+    threshold: 'Detection threshold must be between 0.10 and 0.95.',
+  };
   for (const [key, min, max] of [['tilt', 0, 80], ['moduleArea', .1, 20], ['threshold', .1, .95]]) {
     if (input[key] === undefined) continue;
     if (key === 'tilt' && input[key] === '') { result[key] = ''; continue; }
     const value = Number(input[key]);
-    if (input[key] === '' || input[key] === null || !Number.isFinite(value) || value < min || value > max) throw new Error(`Invalid ${key} setting.`);
+    if (input[key] === '' || input[key] === null || !Number.isFinite(value) || value < min || value > max) throw new Error(ranges[key]);
     result[key] = String(value);
   }
   if (input.gsd !== undefined) {
     const gsd = Number(input.gsd);
-    if (![.06, .1, .15].includes(gsd)) throw new Error('Invalid working resolution.');
+    if (![.06, .1, .15].includes(gsd)) throw new Error('Working resolution must be 0.06, 0.10 or 0.15 m per pixel.');
     result.gsd = gsd === .1 ? '.10' : gsd === .06 ? '.06' : '.15';
   }
   return result;
