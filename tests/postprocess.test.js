@@ -32,3 +32,16 @@ test('interpolated YOLO edges follow the logit crossing and overlapping boxes me
   assert.ok(Math.abs(Math.min(...xs) - 310) < 1e-6);
   assert.ok(Math.abs(polygonArea(r.polygons[0]) - 330 * 640) < 40 * 40);
 });
+
+test('flipped views mirror each plane and average back to the original orientation', async () => {
+  const { FLIP_VIEWS, flipPlanes, averageViews } = await import('../src/postprocess.js');
+  const data = Float32Array.from({ length: 2 * 3 * 4 }, (_, i) => i); // 2 planes of 3 rows × 4 columns
+  assert.deepEqual([...flipPlanes(data, 2, 3, 4, true, false).slice(0, 4)], [3, 2, 1, 0]);
+  assert.deepEqual([...flipPlanes(data, 2, 3, 4, false, true).slice(12, 16)], [20, 21, 22, 23]);
+  for (const [h, v] of FLIP_VIEWS) assert.deepEqual([...flipPlanes(flipPlanes(data, 2, 3, 4, h, v), 2, 3, 4, h, v)], [...data]);
+  // A model that returns its input unchanged must average back to the input.
+  const field = Float32Array.from({ length: 12 }, (_, i) => (i * 7) % 5 - 2);
+  const views = FLIP_VIEWS.map(([horizontal, vertical]) => ({ data: flipPlanes(field, 1, 3, 4, horizontal, vertical), horizontal, vertical }));
+  assert.deepEqual([...averageViews(views, 3, 4)], [...field]);
+  assert.throws(() => averageViews([{ data: new Float32Array(5), horizontal: false, vertical: false }], 3, 4));
+});

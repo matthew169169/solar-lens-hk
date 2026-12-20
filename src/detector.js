@@ -1,4 +1,4 @@
-import clipping from 'polygon-clipping';
+import { clipToRect, unionAll } from './robust-clip.js';
 import { canvas } from './imagery.js';
 import { polygonArea } from './geometry.js';
 import { scanWorkload } from './scan-plan.js';
@@ -49,6 +49,7 @@ export async function detect(image, options, onProgress) {
   const stride = 512 * scale, margin = 64 * scale;
   const nx = Math.ceil(width / stride), ny = Math.ceil(height / stride);
   const polys = [];
+  let clipFallbacks = 0;
   const padded = canvas(640, 640), ctx = padded.getContext('2d', { willReadFrequently: true });
   let done = 0;
   for (let cy = 0; cy < ny; cy++) for (let cx = 0; cx < nx; cx++) {
@@ -64,11 +65,11 @@ export async function detect(image, options, onProgress) {
     const pixels = ctx.getImageData(0, 0, 640, 640).data.buffer;
     const result = await call({ type: 'infer', detector, pixels, threshold: Number(options.threshold) }, [pixels]);
     const xmax = Math.min(width, corex + stride), ymax = Math.min(height, corey + stride);
-    const core = [[[corex, corey], [xmax, corey], [xmax, ymax], [corex, ymax], [corex, corey]]];
     for (const poly of result.polygons) {
       const transformed = poly.map(r => r.map(([x, y]) => [x0 + x / w * (x1 - x0), y0 + y / h * (y1 - y0)]));
-      const clipped = clipping.intersection(transformed, core);
-      for (const p of clipped) if (polygonArea(p) > 0) polys.push(p);
+      const clipped = clipToRect(transformed, [corex, corey, xmax, ymax]);
+      if (clipped.fallback) clipFallbacks++;
+      for (const p of clipped.polygons) if (polygonArea(p) > 0) polys.push(p);
     }
     onProgress(.98 * ++done / total, `Scanning ${image.name} · tile ${done} of ${total}`);
     // Let uploads, cancellation and progress paint between tile reads.
@@ -76,16 +77,12 @@ export async function detect(image, options, onProgress) {
   }
   onProgress(.99, 'Merging tile boundaries and removing overlaps…');
   checkCancelled();
-  let merged = [];
   // Bound the number of arguments and the size of each union operation.
-  for (let i = 0; i < polys.length; i += 150) {
-    checkCancelled();
-    merged = clipping.union(merged, ...polys.slice(i, i + 150));
-    await new Promise(resolve => setTimeout(resolve, 0));
-  }
+  const { merged, unmerged } = await unionAll(polys, { pause: async () => { checkCancelled(); await new Promise(resolve => setTimeout(resolve, 0)); } });
   checkCancelled();
   padded.width = 0; padded.height = 0;
   const minPixels = minimumRegionPixels(detector, scale, nativeGsd);
-  const features = merged.filter(r => polygonArea(r) >= minPixels).map((rings, i) => ({ id: `A${String(i + 1).padStart(3, '0')}`, rings, score: null, count: null, reviewed: false, excluded: false, method: model.method }));
-  return { features, run: { model: model.id, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), maskEdges: 'interpolated', minRegionM2: detector === 'drone' || !nativeGsd ? null : MIN_REGION_M2, workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
+  // Outlines that could not be merged are kept whole; they may overlap a neighbour slightly.
+  const features = [...merged, ...unmerged].filter(r => polygonArea(r) >= minPixels).map((rings, i) => ({ id: `A${String(i + 1).padStart(3, '0')}`, rings, score: null, count: null, reviewed: false, excluded: false, method: model.method }));
+  return { features, run: { model: model.id, image: image.name, source: image.detectionSource || 'original photograph', confidenceThreshold: Number(options.threshold), maskEdges: 'interpolated', testTimeFlips: model.flips || 1, geometryFallbacks: clipFallbacks + unmerged.length, minRegionM2: detector === 'drone' || !nativeGsd ? null : MIN_REGION_M2, workingGsdM: nativeGsd ? nativeGsd * scale : null, tiles: total, elapsedSeconds: +(performance.now() / 1000 - started / 1000).toFixed(2), timestamp: new Date().toISOString(), reviewRequired: true } };
 }

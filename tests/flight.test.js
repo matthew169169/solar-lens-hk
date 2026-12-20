@@ -128,6 +128,12 @@ test('mixing thresholds or models suppresses change comparisons', () => {
   assert.match(comparisonWarning([scan('a',.35), scan('a',.5)]), /thresholds/);
   assert.equal(comparisonWarning([scan('a',.5), scan('a','0.50')]), '');
   assert.equal(comparisonWarning([null, scan('a',.5)]), '');
+  // v2.7 drone scans used one view; v2.8 averages four flips. Older scans have no flip count.
+  const flips = n => ({run:{...scan('a',.5).run, testTimeFlips:n}});
+  assert.match(comparisonWarning([scan('a',.5), flips(4)]), /flipped views/);
+  assert.equal(comparisonWarning([flips(1), scan('a',.5)]), '');
+  assert.equal(comparisonWarning([flips(4), flips(4)]), '');
+  assert.equal(MODELS.drone.flips, 4);
   const dates = (a,b) => comparisonQuality([{date:a}, {date:b}]).reversed;
   assert.equal(dates('2026-11-12','2026-10-13'), true);
   assert.equal(dates('2026-11-12','2026'), false);

@@ -158,7 +158,7 @@ function renderMetrics() {
     $('#results-for').textContent += ' · ' + coverageText + guidance;
   }
   $('#scan-details').hidden=!run;
-  $('#scan-details-content').textContent=run?`${run.model || 'Detector unknown'} · ${run.source||run.inferenceEngine||'Saved AI results'} · ${number(run.tiles)} tiles${run.elapsedSeconds!=null?` · ${number(run.elapsedSeconds,2)} seconds`:''} · threshold ${run.confidenceThreshold??'—'}${run.maskEdges?` · ${run.maskEdges} mask edges`:''}${run.minRegionM2?` · regions ≥ ${run.minRegionM2} m²`:''}${run.workingGsdM?` · ${number(run.workingGsdM,3)} m/pixel`:''} · ${run.timestamp?new Date(run.timestamp).toLocaleString():'Date not recorded'}`:'';
+  $('#scan-details-content').textContent=run?`${run.model || 'Detector unknown'} · ${run.source||run.inferenceEngine||'Saved AI results'} · ${number(run.tiles)} tiles${run.elapsedSeconds!=null?` · ${number(run.elapsedSeconds,2)} seconds`:''} · threshold ${run.confidenceThreshold??'—'}${run.maskEdges?` · ${run.maskEdges} mask edges`:''}${run.minRegionM2?` · regions ≥ ${run.minRegionM2} m²`:''}${run.testTimeFlips>1?` · ${run.testTimeFlips} flipped views`:''}${run.geometryFallbacks?` · ${run.geometryFallbacks} outlines needed a geometry fallback; check overlaps`:''}${run.workingGsdM?` · ${number(run.workingGsdM,3)} m/pixel`:''} · ${run.timestamp?new Date(run.timestamp).toLocaleString():'Date not recorded'}`:'';
   document.querySelectorAll('#settings-section input,#settings-section select').forEach(el=>el.disabled=state.busy);
   $('#gsd').disabled = state.busy || drone;
   $('#draw-area').disabled=state.busy;

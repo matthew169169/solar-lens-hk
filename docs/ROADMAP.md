@@ -22,7 +22,13 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 | Open from batch | Open any batch result as a trial study with its outlines, without rescanning | Review, draw and export work on the opened photo |
 | Training labels export | Export reviewed outlines in pixel coordinates with image fingerprints, plus a converter that feeds them to training | A reviewed photo round-trips into `train_pseudo.py` as a traced frame |
 
-## Phase 2 · Measurement for drone photos (v2.8)
+### Follow-up shipped in v2.8
+
+- The drone model averages four flipped views per tile (+1.1 points of held-out IoU for v2).
+- Robust outline clipping and merging, so a geometry error can no longer fail a photo.
+- Two more training configurations are being scored under flips. See the [v2.8 notes](releases/v2.8.md).
+
+## Phase 2 · Measurement for drone photos (v2.9)
 
 | Item | Approach | Risk |
 | --- | --- | --- |
@@ -30,7 +36,7 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 | Field-count validation | Compare region counts with the TMT/Tai Po field sheet (six frames, 260 groups) | The sheets are not yet in the project folder |
 | Independent drone test set | Trace 4–6 frames from a site that never enters training. Lock them before any tuning | Labelling time |
 
-## Phase 3 · Speed and maintainability (v2.9)
+## Phase 3 · Speed and maintainability (v3.0)
 
 | Item | Approach |
 | --- | --- |
