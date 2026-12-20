@@ -37,7 +37,7 @@
     "maxLongEdge": 1536,
     "minimumWorkingPixels": 100,
     "training": "FlightNet trained from scratch on the eight traced Hong Lok Yuen frames plus 46 overhead frames of the 16 Nov 2026 TMT/Tai Po flight with agreement pseudo-labels (share 0.25, 3-pixel band). See research/hly.",
-    "validation": "Experimental. Four-fold cross-validation on traced HLY frames: mean IoU 63.1% with the flight vs 60.8% without; 6 of 8 frames improved. No independent traced test flight yet.",
+    "validation": "Four folds on eight traced HLY photos. Mean IoU with four views was 64.2% for v2 and 64.9% for traced-only training. With one view the scores were 63.1% and 60.8%. No independent traced test flight.",
     "previous": {
       "model": "solar-lens/hly-v1",
       "file": "hly-v1.onnx",
@@ -45,6 +45,7 @@
       "sha256": "a075e0480f2d56659f164ba67266d81abbe0023e08f9cc0756c59c8ce7fb41c7",
       "training": "FlightNet trained from scratch on eight Hong Lok Yuen frames. See research/hly.",
       "validation": "Experimental. Separate six-frame model evaluated on frames 501 and 510. Final model uses all eight."
-    }
+    },
+    "testTimeFlips": 4
   }
 }

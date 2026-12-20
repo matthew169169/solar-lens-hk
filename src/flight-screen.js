@@ -12,15 +12,46 @@ export function flightRows(csv) {
   });
 }
 
-export function mountScreen(root, csv, inspect) {
-  const rows = flightRows(csv);
-  const max = Math.max(...rows.map(r => r.percent), 1);
+const roleText = {
+  traced: 'Training · manually traced',
+  pseudo: 'Training · model agreement',
+  screened: 'Screening only',
+  oblique: 'Skipped · oblique view',
+  'close-up': 'Skipped · close-up',
+  'low pass': 'Skipped · low pass',
+};
+
+export function currentRows(csv) {
+  const lines = csv.trim().split(/\r?\n/);
+  if (lines.shift() !== 'frame,flight,v2_role,regions,mask_percent') throw Error('Unexpected drone report');
+  const seen = new Set();
+  return lines.map(line => {
+    const cells = line.split(',');
+    const [id, flight, role, count, value] = cells;
+    const fit = role === 'traced' || role === 'pseudo';
+    const skipped = !fit && role !== 'screened';
+    if (cells.length !== 5 || !/^0\d{3}$/.test(id) || seen.has(id) || !['HLY', 'TMT'].includes(flight) ||
+        !Object.hasOwn(roleText, role) || (skipped ? count !== '' || value !== ''
+          : !/^\d+$/.test(count) || !value || !(+value >= 0 && +value <= 100))) throw Error('Invalid drone result');
+    seen.add(id);
+    return { frame: id.slice(1), flight, role, fit, skipped, regions: skipped ? null : +count, percent: skipped ? null : +value };
+  });
+}
+
+export function mountScreen(root, csv, current, inspect) {
+  const v2 = currentRows(current);
+  const sets = {
+    hly: v2.filter(row => row.flight === 'HLY'),
+    tmt: v2.filter(row => row.flight === 'TMT'),
+    legacy: flightRows(csv).map(row => ({ ...row, role: row.fit ? 'traced' : 'screened' })),
+  };
   root.innerHTML = `
-    <div class="eyebrow">HLY V1 · ALL ${rows.length} PHOTOS</div>
-    <h2>Explore the full flight</h2>
-    <p>Each bar shows the share of one photo covered by the final model’s mask. Gold marks the eight training photos. Neighbouring frames can show the same roofs.</p>
+    <div class="eyebrow" id="screen-summary"></div>
+    <h2>Explore both flights</h2>
+    <p id="screen-caption"></p>
     <div class="screen-tools">
-      <label>Photos<select id="screen-scope"><option value="all">All frames</option><option value="other">Screening only</option><option value="fit">Final training set</option></select></label>
+      <label>Flight and detector<select id="screen-flight"><option value="hly">12 Nov · Hong Lok Yuen · v2</option><option value="tmt">16 Nov · Tai Mei Tuk / Tai Po · v2</option><option value="legacy">12 Nov · Hong Lok Yuen · v1</option></select></label>
+      <label>Photos<select id="screen-scope"><option value="all">All photos</option><option value="other">Screening only</option><option value="fit">Training photos</option></select></label>
       <label>Order<select id="screen-sort"><option value="frame">Flight order</option><option value="percent">Highest coverage</option><option value="regions">Most regions</option></select></label>
       <label>Frame<select id="screen-frame"></select></label>
       <button class="button small" id="screen-prev" aria-label="Previous flight result">←</button>
@@ -30,37 +61,47 @@ export function mountScreen(root, csv, inspect) {
     <div class="screen-info"><strong role="status" id="screen-value"></strong>
       <button class="button primary small" id="screen-open">Compare outlines ↑</button></div>`;
   const el = selector => root.querySelector(selector);
-  const frame = el('#screen-frame'), plot = el('.screen-plot');
+  const frame = el('#screen-frame'), plot = el('.screen-plot'), flight = el('#screen-flight');
   let visible;
   function select(index) {
     frame.selectedIndex = index;
     const row = visible[index];
     el('#screen-prev').disabled = !index;
     el('#screen-next').disabled = index === visible.length - 1;
-    el('#screen-open').hidden = !row.fit;
-    el('#screen-value').textContent = `${index + 1}/${visible.length} · DJI_0${row.frame} · ${row.percent.toFixed(3)}% coverage · ${row.regions} regions · ${row.fit ? 'Final training set' : 'Screening only'}`;
+    el('#screen-open').hidden = row.role !== 'traced';
+    const result = row.skipped ? '' : `${row.percent.toFixed(3)}% coverage · ${row.regions} regions · `;
+    el('#screen-value').textContent = `${index + 1}/${visible.length} · DJI_0${row.frame} · ${result}${roleText[row.role]}`;
     plot.querySelector('.current')?.classList.remove('current');
     plot.children[index].classList.add('current');
   }
   function draw() {
+    const rows = sets[flight.value], tmt = flight.value === 'tmt';
+    const max = Math.max(...rows.map(r => r.percent ?? 0), 1);
+    el('#screen-summary').textContent = `${flight.value === 'legacy' ? 'HLY V1 · ARCHIVE' : 'HLY V2'} · ${rows.length} PHOTOS`;
+    el('#screen-scope').options[1].textContent = tmt ? 'Skipped photos' : 'Screening only';
+    el('#screen-caption').textContent = 'Each bar shows the share of one photo covered by predicted solar pixels. ' +
+      (tmt ? 'Gold marks the 46 photos with model-generated labels. Grey marks the 22 photos skipped for angle or scale.'
+        : 'Gold marks the eight traced training photos. Overlapping views can repeat roofs.');
     const filter = el('#screen-scope').value, sort = el('#screen-sort').value;
     visible = rows.filter(r => filter === 'all' || r.fit === (filter === 'fit'));
-    visible.sort((a, b) => sort === 'frame' ? +a.frame - +b.frame : b[sort] - a[sort]);
+    visible.sort((a, b) => sort === 'frame' ? +a.frame - +b.frame : (b[sort] ?? -1) - (a[sort] ?? -1));
     frame.replaceChildren(...visible.map(r => new Option(r.frame, r.frame)));
     plot.replaceChildren(...visible.map((r, i) => {
       const bar = document.createElement('span');
-      bar.title = `${r.frame} · ${r.percent.toFixed(3)}%`;
+      bar.title = `${r.frame} · ${r.skipped ? roleText[r.role] : r.percent.toFixed(3) + '%'}`;
       bar.classList.toggle('fit', r.fit);
-      bar.style.setProperty('--bar', r.percent / max * 100 + '%');
+      bar.classList.toggle('skipped', !!r.skipped);
+      bar.style.setProperty('--bar', r.skipped ? '10px' : r.percent / max * 100 + '%');
       bar.onclick = () => select(i);
       return bar;
     }));
     select(0);
   }
+  flight.onchange = () => { el('#screen-scope').value = 'all'; draw(); };
   el('#screen-scope').onchange = el('#screen-sort').onchange = draw;
   el('#screen-prev').onclick = () => select(frame.selectedIndex - 1);
   el('#screen-next').onclick = () => select(frame.selectedIndex + 1);
-  el('#screen-open').onclick = () => inspect(frame.value);
+  el('#screen-open').onclick = () => inspect(frame.value, flight.value === 'legacy' ? 'refit' : 'deployed');
   frame.onchange = () => select(frame.selectedIndex);
   draw();
 }

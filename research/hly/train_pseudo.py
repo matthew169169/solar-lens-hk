@@ -26,6 +26,7 @@ from torch import nn
 
 from train import FlightNet, read_frames, LABELS, WIDTH, HEIGHT, SEED, HERE
 from inference import session
+from reviewed import reviewed_frames, merge_sources
 
 ROOT = HERE.parents[1]
 FOLDS = [('501', '510'), ('464', '469'), ('478', '488'), ('542', '577')]
@@ -53,41 +54,51 @@ FLIPS = [lambda a: a, lambda a: a[..., ::-1], lambda a: a[..., ::-1, :], lambda 
 def drone_mask(model, rgb, threshold, flips=False):
     """Interpolated drone mask, as in the browser decoder. With flips, each tile also
     runs mirrored left-right, top-bottom and both; logits are unflipped and averaged (v2.8)."""
-    out = np.zeros(rgb.shape[:2], np.uint8)
-    cutoff = np.log(threshold / (1 - threshold))
+    return drone_masks(model, rgb, [threshold], flips)[0]
+
+
+def drone_masks(model, rgb, thresholds, flips=False):
+    outputs = [np.zeros(rgb.shape[:2], np.uint8) for _ in thresholds]
+    cutoffs = [np.log(t / (1 - t)) for t in thresholds]
     name = model.get_inputs()[0].name
     for x, y, left, top, batch in tiles(rgb):
         views = FLIPS if flips else FLIPS[:1]
         logits = np.mean([f(model.run(None, {name: np.ascontiguousarray(f(batch))})[0])[0, 0] for f in views], axis=0)
-        mask = (cv2.resize(logits, (640, 640), interpolation=cv2.INTER_LINEAR) > cutoff).astype(np.uint8)
-        dst = out[y:y + 512, x:x + 512]
-        dst[:] = mask[y - top:y - top + dst.shape[0], x - left:x - left + dst.shape[1]]
-    return out
+        values = cv2.resize(logits, (640, 640), interpolation=cv2.INTER_LINEAR)
+        for out, cutoff in zip(outputs, cutoffs):
+            dst = out[y:y + 512, x:x + 512]
+            dst[:] = values[y - top:y - top + dst.shape[0], x - left:x - left + dst.shape[1]] > cutoff
+    return outputs
 
 
 def aerial_mask(model, rgb, threshold):
-    """Interpolated YOLO mask union, as in the v2.6 browser decoder."""
-    out = np.zeros(rgb.shape[:2], np.uint8)
+    return aerial_masks(model, rgb, [threshold])[0]
+
+
+def aerial_masks(model, rgb, thresholds):
+    """Decode multiple cutoffs from one YOLO evaluation per tile."""
+    outputs = [np.zeros(rgb.shape[:2], np.uint8) for _ in thresholds]
     for x, y, left, top, batch in tiles(rgb):
         boxes, proto = sorted(model.run(None, {model.get_inputs()[0].name: batch}), key=lambda a: a.ndim)
-        pred = boxes[0].T
-        cand = pred[pred[:, 4] >= threshold]
-        field = np.full((160, 160), OUTSIDE, np.float32)
-        if len(cand):
-            xyxy = cand[:, :4].copy()
-            xyxy[:, :2] -= xyxy[:, 2:] / 2
-            xyxy[:, 2:] += xyxy[:, :2]
-            xyxy = xyxy.clip(0, 640)
-            xywh = xyxy.copy()
-            xywh[:, 2:] -= xyxy[:, :2]
-            for i in cv2.dnn.NMSBoxes(xywh.tolist(), cand[:, 4].tolist(), 0., .45)[:300]:
-                x1, y1, x2, y2 = xyxy[i] / 4
-                region = np.s_[int(y1):int(np.ceil(y2)), int(x1):int(np.ceil(x2))]
-                field[region] = np.maximum(field[region], np.einsum('i,ijk->jk', cand[i, 5:], proto[0][:, *region]))
-        mask = (cv2.resize(field, (640, 640), interpolation=cv2.INTER_LINEAR) > 0).astype(np.uint8)
-        dst = out[y:y + 512, x:x + 512]
-        dst[:] = mask[y - top:y - top + dst.shape[0], x - left:x - left + dst.shape[1]]
-    return out
+        for threshold, out in zip(thresholds, outputs):
+            pred = boxes[0].T
+            cand = pred[pred[:, 4] >= threshold]
+            field = np.full((160, 160), OUTSIDE, np.float32)
+            if len(cand):
+                xyxy = cand[:, :4].copy()
+                xyxy[:, :2] -= xyxy[:, 2:] / 2
+                xyxy[:, 2:] += xyxy[:, :2]
+                xyxy = xyxy.clip(0, 640)
+                xywh = xyxy.copy()
+                xywh[:, 2:] -= xyxy[:, :2]
+                for i in cv2.dnn.NMSBoxes(xywh.tolist(), cand[:, 4].tolist(), 0., .45)[:300]:
+                    x1, y1, x2, y2 = xyxy[i] / 4
+                    region = np.s_[int(y1):int(np.ceil(y2)), int(x1):int(np.ceil(x2))]
+                    field[region] = np.maximum(field[region], np.einsum('i,ijk->jk', cand[i, 5:], proto[0][:, *region]))
+            mask = (cv2.resize(field, (640, 640), interpolation=cv2.INTER_LINEAR) > 0).astype(np.uint8)
+            dst = out[y:y + 512, x:x + 512]
+            dst[:] = mask[y - top:y - top + dst.shape[0], x - left:x - left + dst.shape[1]]
+    return outputs
 
 
 def keep_regions(mask, min_area):
@@ -110,62 +121,28 @@ def read_extra(folder):
 def pseudo_labels(extra, teacher, aerial, band=7, aerial_cut=.35):
     labelled = {}
     for key, rgb in extra.items():
-        drone_hi = drone_mask(teacher, rgb, .5)
-        aerial_hi = aerial_mask(aerial, rgb, aerial_cut)
-        positive, _ = keep_regions(drone_hi & aerial_hi, 60)
-        candidates = drone_mask(teacher, rgb, .3) | aerial_mask(aerial, rgb, .2)
-        uncertain = cv2.dilate(candidates, np.ones((band, band), np.uint8))
-        weight = np.where(positive | (uncertain == 0), 1, 0).astype(np.float32)
-        labelled[key] = rgb, positive, weight
+        high, low = aerial_masks(aerial, rgb, [aerial_cut, .2])
+        labelled[key] = agreement(rgb, teacher, high, low, band)
     return labelled
 
 
-def fingerprint(path):
-    """The app's sampled identity: SHA-256 of the first and last 64 KiB plus the size."""
-    data = path.read_bytes()
-    size = len(data)
-    return hashlib.sha256(data[:65536] + data[max(65536, size - 65536):] + str(size).encode()).hexdigest()
+def agreement(rgb, teacher, high, low, band):
+    drone_hi, drone_lo = drone_masks(teacher, rgb, [.5, .3])
+    positive, _ = keep_regions(drone_hi & high, 60)
+    candidates = drone_lo | low
+    uncertain = cv2.dilate(candidates, np.ones((band, band), np.uint8))
+    weight = np.where(positive | (uncertain == 0), 1, 0).astype(np.float32)
+    return rgb, positive, weight
 
 
-def reviewed_frames(export, photos):
-    """Frames reviewed in the app (Export -> Training labels), as fully weighted traced frames.
-
-    Reviewed positives are solar, excluded outlines are background. When every candidate
-    was reviewed (complete), the rest of the photo is background too; otherwise only the
-    reviewed outlines carry loss. Unreviewed candidates never become negatives."""
-    data = json.loads(Path(export).read_text())
-    if data.get('kind') != 'solar-lens-training-labels' or data.get('version') != 1:
-        raise ValueError('Expected a Solar Lens training-labels export')
-    frames = {}
-    for item in data['images']:
-        path = Path(photos) / item['name']
-        if not path.exists() or (item.get('sample_fingerprint') and fingerprint(path) != item['sample_fingerprint']):
-            print('Skipping', item['name'], '(photo missing or does not match the export)', flush=True)
-            continue
-        if item['width'] * 9 != item['height'] * 16:
-            print('Skipping', item['name'], '(training uses 16:9 frames)', flush=True)
-            continue
-        bgr = cv2.imread(str(path))
-        rgb = cv2.resize(bgr[:, :, ::-1], (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
-        scale = WIDTH / item['width']
-        fill = lambda outlines, value, target: [cv2.fillPoly(target, [np.rint(np.array(r) * scale).astype(np.int32) for r in o['rings']], value) for o in outlines]
-        mask = np.zeros((HEIGHT, WIDTH), np.uint8)
-        fill(item['positives'], 1, mask)
-        weight = np.full((HEIGHT, WIDTH), 1 if item['complete'] else 0, np.float32)
-        fill(item['positives'] + item['excluded'], 1, weight)
-        if item['complete']:
-            edge = cv2.dilate(mask, np.ones((5, 5), np.uint8)) - cv2.erode(mask, np.ones((5, 5), np.uint8))
-            weight[edge > 0] = 0  # traced edges are approximate
-        frames['r' + path.stem] = rgb, mask, weight
-        print('Reviewed frame', item['name'], f"{len(item['positives'])} positives, {len(item['excluded'])} excluded, complete={item['complete']}", flush=True)
-    return frames
-
-
-def batch(frames, rng, size=128):
+def batch(frames, rng, size=128, counts=None):
+    indices = []
     images, targets, weights = [], [], []
     for _ in range(8):
-        rgb, mask, weight, positives = frames[rng.integers(len(frames))]
-        if len(positives) and rng.random() < .6:
+        index = rng.integers(len(frames))
+        indices.append(index)
+        rgb, mask, weight, positives, reviewed = frames[index]
+        if reviewed or (len(positives) and rng.random() < .6):
             y, x = positives[rng.integers(len(positives))] + rng.integers(-38, 39, 2)
         else:
             y, x = rng.integers(0, [HEIGHT, WIDTH])
@@ -184,21 +161,28 @@ def batch(frames, rng, size=128):
     inputs = torch.from_numpy(np.array(images, np.float32)).permute(0, 3, 1, 2)
     target, weight = tensor(targets), tensor(weights)
     # Half-resolution targets; a pooled cell keeps weight only if every pixel had it.
-    return inputs, nn.functional.avg_pool2d(target, 2), -nn.functional.max_pool2d(-weight, 2)
+    pooled = -nn.functional.max_pool2d(-weight, 2)
+    if counts is not None:
+        for index, active in zip(indices, pooled.flatten(1).any(1).tolist()):
+            counts[index] += int(active)
+    return inputs, nn.functional.avg_pool2d(target, 2), pooled
 
 
-def train(frames, steps, dest, extra_share):
+def train(frames, steps, dest, extra_share, usage=None):
     """frames: {key: (rgb, mask, weight)}. extra_share: probability of drawing a pseudo frame."""
     torch.manual_seed(SEED)
     rng = np.random.default_rng(SEED)
-    traced = [(rgb, m, w, np.argwhere(m)) for k, (rgb, m, w) in frames.items() if not k.startswith('x')]  # HLY and reviewed ('r') frames
-    pseudo = [(rgb, m, w, np.argwhere(m)) for k, (rgb, m, w) in frames.items() if k.startswith('x')]
+    # Aim reviewed crops at verified pixels, including negative-only corrections.
+    traced = [(rgb, m, w, np.argwhere(w if k.startswith('r') else m), k.startswith('r'))
+              for k, (rgb, m, w) in frames.items() if not k.startswith('x')]
+    pseudo = [(rgb, m, w, np.argwhere(m), False) for k, (rgb, m, w) in frames.items() if k.startswith('x')]
+    counts = [[0] * len(traced), [0] * len(pseudo)]
     net = FlightNet().to(memory_format=torch.channels_last)
     optimizer = torch.optim.AdamW(net.parameters(), lr=.002)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps, eta_min=.0001)
     for step in range(1, steps + 1):
         pool = pseudo if pseudo and rng.random() < extra_share else traced
-        inputs, target, weight = batch(pool, rng)
+        inputs, target, weight = batch(pool, rng, counts=counts[pool is pseudo])
         logits = net(inputs)
         p = logits.sigmoid() * weight
         dice = (2 * (p * target).sum() + 1) / (p.sum() + (target * weight).sum() + 1)
@@ -208,6 +192,10 @@ def train(frames, steps, dest, extra_share):
         loss.backward()
         optimizer.step()
         schedule.step()
+    if usage is not None:
+        for is_extra, values in enumerate(counts):
+            keys = [k for k in frames if k.startswith('x') == bool(is_extra)]
+            usage.update(zip(keys, values))
     net.eval()
     torch.save(net.state_dict(), dest.with_suffix('.pt'))
     torch.onnx.export(net, torch.zeros(1, 3, 640, 640), str(dest), input_names=['rgb'],
@@ -239,16 +227,17 @@ def main():
     parser.add_argument('--final-teacher', type=Path, default=ROOT / 'public/models/hly-v1.onnx')
     parser.add_argument('--final-name', default='hly-v2')
     args = parser.parse_args()
+    if (not 0 <= args.folds <= len(FOLDS) or (not args.folds and not args.final) or args.steps < 1
+            or not 0 < args.share < 1 or args.band < 1 or args.band % 2 == 0 or not .2 <= args.aerial_positive <= 1):
+        parser.error('Check folds, final, steps, pseudo share (0–1 exclusive), odd band and aerial cutoff (0.2–1)')
     args.out.mkdir(parents=True, exist_ok=True)
     cv2.setNumThreads(1)
     torch.set_num_threads(3)
     hly = {k: (rgb, truth, np.ones(truth.shape, np.float32)) for k, (rgb, truth, _) in read_frames(args.data / 'HLY').items()}
     extra = read_extra(args.data / args.extra)
-    reviewed = {}
-    for export in args.reviewed:
-        reviewed.update(reviewed_frames(export, args.reviewed_photos or args.data / args.extra))
+    reviews = [reviewed_frames(export, args.reviewed_photos or args.data / args.extra) for export in args.reviewed]
     hly_only = dict(hly)
-    hly = {**hly, **reviewed}
+    hly, extra = merge_sources(hly, extra, reviews)
     aerial = session(ROOT / 'public/models/solar.onnx')
     results = []
     for fold in FOLDS[:args.folds]:
@@ -272,15 +261,16 @@ def main():
         print('mean', json.dumps(summary), flush=True)
         (args.out / 'cross-validation.json').write_text(json.dumps(dict(steps=args.steps, share=args.share, band=args.band, aerial_positive=args.aerial_positive,
                                                                        teacher=str(args.teacher_run or 'six traced frames'), folds=results, mean=summary,
-                                                                       extra_frames=OVERHEAD), indent=1))
+                                                                       extra_frames=list(extra), reviewed_frames=len(hly) - len(hly_only)), indent=1))
     if args.final:
         labelled = pseudo_labels(extra, session(args.final_teacher), aerial, args.band, args.aerial_positive)
         coverage = {k: round(100 * float(m.mean()), 3) for k, (_, m, _) in labelled.items()}
-        final = train({**hly, **{'x' + k: v for k, v in labelled.items()}}, args.steps, args.out / f'{args.final_name}.onnx', args.share)
+        usage = {}
+        final = train({**hly, **{'x' + k: v for k, v in labelled.items()}}, args.steps, args.out / f'{args.final_name}.onnx', args.share, usage)
         digest = hashlib.sha256(final.read_bytes()).hexdigest()
         (args.out / f'{args.final_name}.json').write_text(json.dumps(dict(sha256=digest, bytes=final.stat().st_size, teacher=args.final_teacher.name,
                                                                          steps=args.steps, share=args.share, band=args.band, aerial_positive=args.aerial_positive,
-                                                                         pseudo_coverage=coverage), indent=1))
+                                                                         pseudo_coverage=coverage, weighted_crops=usage), indent=1))
         print(f'{args.final_name}.onnx', digest, flush=True)
 
 

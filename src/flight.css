@@ -56,3 +56,17 @@
 .screen-plot span.current::before { background:var(--dark); }
 .screen-info { justify-content:space-between; align-items:center; font-variant-numeric:tabular-nums; min-height:36px; line-height:1.6; }
 @media(max-width:620px) { .screen-tools select { padding:7px 3px; } }
+.screen-plot span.skipped::before { background: #a5b1a7; }
+.screen-plot span.skipped.current::before { background: var(--dark); }
+#validation-scores { flex-wrap: wrap; }
+@media(max-width: 620px) {
+  #validation-scores strong { font-size: clamp(21px,6.5vw,28px); }
+  #validation-scores small { font-size: 11px; }
+  .screen-tools label, .screen-tools select { max-width: 100%; }
+}
+#training-check { margin: 12px 0 18px; }
+#training-check summary { cursor: pointer; color: var(--green); font-weight: 600; line-height: 1.5; }
+#training-check table { width: min(100%, 480px); min-width: 0; font-variant-numeric: tabular-nums; }
+#training-check caption { text-align: left; font-size: 12px; padding: 6px 0; }
+#training-check :is(td, th) { padding: 6px; text-align: right; }
+#training-check th:first-child { text-align: left; }

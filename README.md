@@ -2,6 +2,12 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Training audit and flight comparisons · v2.10
+
+[Flight check](https://matthew169169.github.io/solar-lens-hk/#flight) now shows HLY v2 held-out outlines, training examples and the status of all 182 drone photos. The v2 replay reproduced the shipped model byte for byte. An expanded trial used all 160 eligible photos, with 22 excluded for angle or scale. [Read the audit and release decision](docs/releases/v2.10.md) or [inspect the per-photo crop counts](research/hly/training-usage.csv).
+
+The research importer checks identities and review status. Only explicitly reviewed pixels from an app export can affect training. Exporting a file leaves the live detector unchanged. See [training and validation instructions](research/hly/README.md).
+
 ## Empty-scan recovery · v2.9
 
 If both dates for Hong Lok Yuen display zero, reload [Solar Lens](https://matthew169169.github.io/solar-lens-hk/) in the same browser and reopen the study. Keep browser storage intact. The app restores matching failed preview scans from the supplied aerial analysis. The recovered study has 100 older and 297 newer candidate regions before review. For a new survey scan, attach the original TIFFs and use **Aerial · YOLOv8s**. Use **Drone · HLY v2** for close overhead drone images. See the [diagnosis, full TIFF results and recovery guide](docs/releases/v2.9.md).
@@ -59,7 +65,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs 90 tests covering flipped views, robust clipping, batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
+`npm test` runs tests covering flipped views, robust clipping, batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
 
 ## Features
 
