@@ -1,4 +1,5 @@
 import './batch.css';
+import { needsAerial, emptyReason } from './scan-safety.js';
 import { MODELS } from './models.js';
 import { normalizeSettings } from './project-data.js';
 import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
@@ -26,7 +27,7 @@ export function mountBatch(page, hooks) {
       <label>Detector<select id="batch-detector"><option value="drone">Drone · HLY v2</option><option value="aerial">Aerial · YOLOv8s</option></select></label>
       <label class="check-label"><input type="checkbox" id="batch-skip" checked /> Skip photos that look oblique</label>
       <div class="batch-actions"><button class="button primary" id="batch-start" disabled>Scan photos</button><button class="text-button" id="batch-cancel" hidden>Stop after this photo</button></div>
-      <p class="batch-help">Oblique check: a photo is skipped when at least half of its top strip looks like sky. Drone scans cap the long edge at 1,536 px. Results stay in this tab until you reload.</p>
+      <p class="batch-help">Oblique check: a photo is skipped when at least half of its top strip looks like sky. Drone scans cap the long edge at 1,536 px. Wide survey TIFFs use the aerial detector automatically. Results stay in this tab until you reload.</p>
     </section>
     <div class="batch-progress" id="batch-progress" hidden><div><span class="spinner"></span><span id="batch-progress-text"></span><strong id="batch-progress-percent"></strong></div><progress id="batch-progress-value" max="1" value="0"></progress></div>
     <section class="batch-results" id="batch-results" hidden>
@@ -50,7 +51,7 @@ export function mountBatch(page, hooks) {
     files = batchFiles(list);
     el('batch-picked').textContent = files.length ? `${files.length} photo${files.length > 1 ? 's' : ''} · ${fmt(files.reduce((n, f) => n + f.size, 0) / 1e6, 0)} MB` : 'No supported photos found';
     el('batch-start').disabled = !files.length;
-    if (files.length && files.every(f => /\.tiff?$/i.test(f.name))) el('batch-detector').value = 'aerial';
+    if (files.length) el('batch-detector').value = files.every(f => /\.tiff?$/i.test(f.name)) ? 'aerial' : 'drone';
   }
   el('batch-files').onchange = e => { pick(e.target.files); e.target.value = ''; };
   el('batch-folder').onchange = e => { pick(e.target.files); e.target.value = ''; };
@@ -61,11 +62,12 @@ export function mountBatch(page, hooks) {
   function render() {
     el('batch-results').hidden = !rows.length;
     const totals = batchTotals(rows);
+    const empty = rows.filter(row => row.status === 'scanned' && !row.regions).length;
     el('batch-totals').innerHTML = [
       ['Photos scanned', `${fmt(totals.scanned)} <small>of ${fmt(totals.photos)}</small>`, totals.skipped ? `${totals.skipped} skipped as oblique` : 'No obliques skipped'],
       ['Solar regions', fmt(totals.regions), 'Summed per photo · overlaps repeat roofs'],
       ['Mean coverage', `${fmt(totals.meanCoverage, 2)} <small>%</small>`, 'Of scanned photo pixels'],
-      ['Needs attention', fmt(totals.failed), totals.failed ? 'See the status column' : 'Every photo opened'],
+      ['Needs attention', fmt(totals.failed + empty), `${totals.failed} failed · ${empty} without detections`],
     ].map(([name, value, note]) => `<article class="metric-card"><div class="metric-top">${name}</div><div class="metric-value">${value}</div><div class="metric-compare">${note}</div></article>`).join('');
     const ordered = sortRows(rows, el('batch-order').value);
     const max = Math.max(...rows.map(r => r.coverage || 0), .01);
@@ -121,12 +123,16 @@ export function mountBatch(page, hooks) {
           const small = await image.read([0, 0, image.meta.width, image.meta.height], w, h);
           row.sky = skyShare(small.getContext('2d').getImageData(0, 0, w, h).data, w, h);
           row.thumb = small.toDataURL('image/jpeg', .7); small.width = small.height = 0;
-          if (skip && looksOblique(row.sky)) { row.status = 'oblique'; continue; }
+          const survey = needsAerial(image);
+          if (skip && !survey && looksOblique(row.sky)) { row.status = 'oblique'; continue; }
           row.status = 'scanning'; renderSoon();
           const source = await prepareDetectionImage(image);
-          const result = await detect(source, settings, (p, text) => progress(i, p, `${i + 1} of ${rows.length} · ${text}`));
+          const useAerial = survey && detector === 'drone';
+          const options = useAerial ? { ...settings, detector:'aerial', threshold:MODELS.aerial.threshold } : settings;
+          const result = await detect(source, options, (p, text) => progress(i, p, `${i + 1} of ${rows.length} · ${text}`));
           const measured = summary({ meta: image.meta, features: result.features, analyzed: true }, settings);
-          Object.assign(row, { status: 'scanned', features: result.features, run: result.run, detector, regions: measured.arrays, coverage: measured.coverage, plan: measured.plan });
+          Object.assign(row, { status: 'scanned', features: result.features, run: result.run, detector:options.detector,
+            note:[useAerial ? 'Wide survey TIFF · aerial detector used.' : '', measured.arrays ? '' : 'No regions detected. ' + emptyReason(result.run)].filter(Boolean).join(' '), regions: measured.arrays, coverage: measured.coverage, plan: measured.plan });
         } catch (e) {
           if (e.message === 'Detection cancelled.') { row.status = 'stopped'; stop = true; }
           else {

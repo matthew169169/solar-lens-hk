@@ -10,6 +10,13 @@ export function planScan(images, active, scope = 'current') {
 
 export function commitScan(images, pending, results) {
   if (pending.length !== results.length || pending.some(({ index, image }) => images[index] !== image)) throw new Error('The selected photograph changed. Results were not applied.');
+  // Validate both outputs before writing either one. A failed/empty rerun
+  // must never erase previous detections, exclusions or manual work.
+  for (const [i, { image }] of pending.entries()) {
+    if (!Array.isArray(results[i]?.features)) throw new Error('Invalid scan output. Previous results were preserved.');
+    if (image.features?.length && !results[i].features.length)
+      throw new Error(`No regions survived the rescan of ${image.name}. Previous results were preserved for the whole selection. Check the image detail and threshold.`);
+  }
   pending.forEach(({ image }, i) => { image.features = results[i].features; image.run = results[i].run; image.analyzed = true; });
 }
 
