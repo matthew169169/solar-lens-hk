@@ -2,6 +2,10 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## HLY v3 trained on all drone photos · v2.13
+
+**Drone · HLY v3** is now the drone detector. It learned from all 160 overhead drone photos of both flights: 8 traced photos plus 152 labelled by the aerial YOLO model. It scored 59.3% held-out IoU against 64.9% for v1, and was closer to the field-sheet densities (0.57 against 0.67 points). See the [v2.13 notes](docs/releases/v2.13.md).
+
 ## Field check and village estimate · v2.12
 
 Batch scan now uses the field-sheet method. Enter the roof groups counted on each photo, with the group size and photo ground area, to compare the field solar density with the model's coverage. On six Tai Mei Tuk / Tai Po frames, HLY v1 read 5.30% against the field's 4.80%, a correlation of 0.84. A village estimate scales mean density to an area, then to panels and replacement waste. See the [v2.12 notes](docs/releases/v2.12.md).

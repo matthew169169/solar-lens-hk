@@ -83,8 +83,9 @@ def resize(path):
 
 def prepare(paths, roles, out):
     manifest = json.loads((MODELS / 'manifest.json').read_text())
-    for name, meta in [('solar.onnx', manifest), ('hly-v1.onnx', manifest['drone']['previous']),
-                       ('hly-v2.onnx', manifest['drone'])]:
+    # Since 2.11 the live drone model is v1 and v2 is recorded under experiments.
+    v2 = next(m for m in manifest['drone']['experiments'] if m['model'] == 'solar-lens/hly-v2')
+    for name, meta in [('solar.onnx', manifest), ('hly-v1.onnx', manifest['drone']), ('hly-v2.onnx', v2)]:
         check(digest(MODELS / name) == meta['sha256'], f'Incorrect model {name}')
     aerial = tp.session(MODELS / 'solar.onnx')
     cache = out / 'masks'

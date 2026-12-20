@@ -1,9 +1,10 @@
 import report from '../research/hly/results.json';
 import flightFile from '../research/hly/flight.csv?url';
 import flightScreen from '../research/hly/flight.csv?raw';
-import currentScreen from '../research/hly/v1-screen.csv?raw';
-import currentFile from '../research/hly/v1-screen.csv?url';
-import currentScores from '../research/hly/v1-scores.json';
+import currentScreen from '../research/hly/v3-screen.csv?raw';
+import currentFile from '../research/hly/v3-screen.csv?url';
+import currentScores from '../research/hly/v3-scores.json';
+import v1Scores from '../research/hly/v1-scores.json';
 import v2Scores from '../research/hly/v2-scores.json';
 import trial from '../research/hly/expanded-validation.json';
 import usageFile from '../research/hly/training-usage.csv?url';
@@ -14,10 +15,10 @@ const percent = n => (n * 100).toFixed(1) + '%';
 const held = report.frames.filter(row => row.holdout);
 const average = (key, metric = 'iou') => held.reduce((sum, row) => sum + row[key][metric], 0) / held.length;
 const path = polygons => polygons.map(p => 'M' + p.join(' ') + 'Z').join('');
-// Live model: v1 (2.11). v2's held-out fold predictions stay viewable as an experiment.
-const frames = report.frames.map(row => ({ ...row, ...currentScores[row.frame], v2: v2Scores[row.frame].validation }));
+// Live model: v3 (2.13). v1's and v2's held-out fold predictions stay viewable for comparison.
+const frames = report.frames.map(row => ({ ...row, ...currentScores[row.frame], v1: v1Scores[row.frame].validation, v2: v2Scores[row.frame].validation }));
 const mean = metric => frames.reduce((sum, row) => sum + row.validation[metric], 0) / frames.length;
-const label = { validation: 'HLY v1 · held out', deployed: 'HLY v1 · training photo', v2: 'HLY v2 · held out (not adopted)', baseline: 'Aerial · native', matched: 'Aerial · matched scale', holdout: 'v1 archive · held out (one view)', refit: 'v1 archive · training photo (one view)' };
+const label = { validation: 'HLY v3 · held out', deployed: 'HLY v3 · training photo', v1: 'HLY v1 · held out (previous)', v2: 'HLY v2 · held out (not adopted)', baseline: 'Aerial · native', matched: 'Aerial · matched scale', holdout: 'v1 archive · held out (one view)', refit: 'v1 archive · training photo (one view)' };
 const meanOf = (rows, pick) => rows.reduce((sum, row) => sum + pick(row), 0) / rows.length;
 
 export function mountFlight(page, useDetector, checkDate) {
@@ -25,7 +26,7 @@ export function mountFlight(page, useDetector, checkDate) {
   let row = frames.find(r => r.holdout), mode = 'validation', records, photo, version = 0;
   page.innerHTML = `
     <div class="flight-banner">
-      <div><div class="eyebrow">DRONE · HLY V1 · FOUR VALIDATION FOLDS</div>
+      <div><div class="eyebrow">DRONE · HLY V3 · FOUR VALIDATION FOLDS</div>
         <h2>How closely did the masks match?</h2>
         <p>Each of eight traced photos was held out once. Mask overlap (IoU) measures how much the prediction and trace agree. Photos from this flight may show the same roofs. Accuracy on a separate flight remains unknown.</p>
       </div>
@@ -36,21 +37,21 @@ export function mountFlight(page, useDetector, checkDate) {
       </div>
     </div>
     <div class="flight-frame training-summary">
-      <div class="eyebrow">TRAINING DATA · 8 TRACED PHOTOS</div>
-      <p>HLY v1 learned from eight approximate Hong Lok Yuen traces, and the app averages four flipped views of every tile. The other 106 Hong Lok Yuen photos and the 46 overhead Tai Mei Tuk / Tai Po photos were screened only. Check the wide views in frames 542 and 577 for missed arrays. Browser resizing can shift the edges and number of regions compared with this offline check.</p>
+      <div class="eyebrow">TRAINING DATA · 160 PHOTOS</div>
+      <p>HLY v3 learned from eight approximate Hong Lok Yuen traces plus all 152 untraced overhead photos of both flights, labelled by the aerial YOLO model alone. The app averages four flipped views of every tile. YOLO's labels are unchecked, so review predictions closely, especially dark roofs, shadows and the wide views in frames 542 and 577. Browser resizing can shift the edges and number of regions compared with this offline check.</p>
       <details id="training-check">
-        <summary>Did adding the photos without traces help?</summary>
-        <p>HLY v2 added the 46 Tai Mei Tuk / Tai Po photos with labels from two models that agreed. An expanded fit also added the 106 untraced Hong Lok Yuen photos. With four flipped views, held-out mean overlap was ${percent(meanOf(frames, r => r.validation.iou))} for v1, ${percent(trial.mean.current.iou)} for v2 and ${percent(trial.mean.expanded.iou)} for the expanded fit. On six Tai Mei Tuk / Tai Po photos with field counts, v1's solar density was 0.67 points from the field estimate and v2's was 0.87. A model change needs a mean gain of at least one percentage point with at least five of eight photos improving, so v1 is the live model from version 2.11.</p>
+        <summary>How does v3 compare with earlier models?</summary>
+        <p>With four flipped views, held-out mean overlap was ${percent(meanOf(frames, r => r.validation.iou))} for v3, ${percent(meanOf(frames, r => r.v1.iou))} for v1 (eight traces only), ${percent(trial.mean.current.iou)} for v2 and ${percent(trial.mean.expanded.iou)} for the expanded fit. v3 scored lower than v1 on held-out traces and was chosen for the website in version 2.13. v1 and v2 stay in the view menu for comparison.</p>
         <table>
           <caption>Mask overlap on held-out Hong Lok Yuen photos, four views</caption>
-          <thead><tr><th>Frame</th><th>HLY v1 · live</th><th>HLY v2</th><th>Expanded</th></tr></thead>
+          <thead><tr><th>Frame</th><th>HLY v3 · live</th><th>HLY v1</th><th>HLY v2</th><th>Expanded</th></tr></thead>
           <tbody>${trial.folds.slice().sort((a, b) => Number(a.frame) - Number(b.frame)).map(r => `
-            <tr><th scope="row">${r.frame}</th><td>${percent(currentScores[r.frame].validation.iou)}</td><td>${percent(r.current.iou)}</td><td>${percent(r.expanded.iou)}</td></tr>`).join('')}</tbody>
+            <tr><th scope="row">${r.frame}</th><td>${percent(currentScores[r.frame].validation.iou)}</td><td>${percent(v1Scores[r.frame].validation.iou)}</td><td>${percent(r.current.iou)}</td><td>${percent(r.expanded.iou)}</td></tr>`).join('')}</tbody>
         </table>
         <p>Each round used six traces. We withheld the two test images and excluded unlabelled shots within ten frame numbers of either. Nearby views can still share roofs. These results measure agreement with approximate outlines.</p>
         <a class="button small" href="${usageFile}" download="training-usage.csv">Download training records · CSV</a>
       </details>
-      <a class="button small" href="${currentFile}" download="hly-v1-screen.csv">Download both flights · CSV</a>
+      <a class="button small" href="${currentFile}" download="hly-v3-screen.csv">Download both flights · CSV</a>
     </div>
     <div class="flight-frame">
       <div class="flight-nav"><strong>Frame</strong><div role="group" aria-label="Flight frame">
@@ -113,8 +114,9 @@ export function mountFlight(page, useDetector, checkDate) {
     el('#flight-stats').innerHTML = values.map(([key, value]) =>
       `<div><span>${key}</span><strong>${value}</strong></div>`).join('');
     el('#flight-context').textContent = mode === 'validation'
-      ? 'This fold model learned from the six other traces. The selected photo was held out.'
-      : mode === 'deployed' ? 'The live v1 model trained on this image. Use the held-out view to judge performance.'
+      ? 'This fold model learned from the six other traces and the YOLO-labelled photos. The selected photo was held out.'
+      : mode === 'deployed' ? 'The live v3 model trained on this image. Use the held-out view to judge performance.'
+      : mode === 'v1' ? 'Previous model. This v1 fold model learned from the six other traces only.'
       : mode === 'v2' ? 'Not adopted. This v2 fold model learned from six other traces and 46 model-labelled Tai Mei Tuk / Tai Po photos.'
       : mode === 'refit' ? 'Archive: the v1 prediction from the first evaluation, with one view and the earlier decoder.'
       : mode === 'holdout' ? 'Archive: excluded from the first six-image training run; one view.'
@@ -179,10 +181,10 @@ export function mountFlight(page, useDetector, checkDate) {
   return async () => {
     if (records) return;
     try {
-      const [archive, current, experiment] = await Promise.all([
-        import('../research/hly/overlays.json'), import('../research/hly/v1-overlays.json'), import('../research/hly/v2-overlays.json'),
+      const [archive, current, experiment, previous] = await Promise.all([
+        import('../research/hly/overlays.json'), import('../research/hly/v3-overlays.json'), import('../research/hly/v2-overlays.json'), import('../research/hly/v1-overlays.json'),
       ]);
-      records = Object.fromEntries(frames.map(({ frame }) => [frame, { ...archive.default[frame], ...current.default[frame], v2: experiment.default[frame].validation }]));
+      records = Object.fromEntries(frames.map(({ frame }) => [frame, { ...archive.default[frame], ...current.default[frame], v2: experiment.default[frame].validation, v1: previous.default[frame].validation }]));
       renderFrame();
       el('#attach-frame').disabled = false;
     } catch {

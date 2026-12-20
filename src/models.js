@@ -2,12 +2,12 @@
 export const MODELS = {
   aerial: { id: 'finloop/yolov8s-seg-solar-panels', label: 'Aerial · YOLOv8s', file: 'solar.onnx',
     threshold: '.35', method: 'YOLOv8s solar segmentation, tiled mask union' },
-  // v1 trains on the eight traced HLY frames only. v2 (with the 16 Nov flight) was
-  // live in versions 2.7-2.10; under four flipped views it scored below v1 on held-out
-  // traces and on the TMT field check, so v1 returned in 2.11. Scans keep their model ID,
-  // so comparisons between v1 and v2 scans are flagged as mixed detectors.
-  drone: { id: 'solar-lens/hly-v1', label: 'Drone · HLY v1', file: 'hly-v1.onnx',
-    threshold: '.50', flips: 4, method: 'HLY v1 drone segmentation, 4 flipped views averaged, tiled mask union' },
+  // v3 (2.13, the user's choice) trains on the eight traced HLY frames plus all 152 untraced
+  // overhead photos labelled by the aerial YOLO model. It scored 59.3% held-out IoU against
+  // 64.9% for v1 (live 2.11-2.12). Scans keep their model ID, so comparisons between scans
+  // from different drone versions are flagged as mixed detectors.
+  drone: { id: 'solar-lens/hly-v3', label: 'Drone · HLY v3', file: 'hly-v3.onnx',
+    threshold: '.50', flips: 4, method: 'HLY v3 drone segmentation, 4 flipped views averaged, tiled mask union' },
 };
 
 export function modelFor(settings) {

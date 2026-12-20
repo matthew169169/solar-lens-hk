@@ -23,7 +23,8 @@ def main(data):
     field = json.loads((HERE / 'field-checks.json').read_text())['tmt_taipo_2026_11_16']
     size, area = field['group_size_m'], field['photo_area_m2']
     manual = {k: n * size[0] * size[1] / area for k, n in field['groups'].items()}
-    models = {'drone v1': tp.ROOT / 'public/models/hly-v1.onnx', 'drone v2': tp.ROOT / 'public/models/hly-v2.onnx'}
+    models = {'drone v1': tp.ROOT / 'public/models/hly-v1.onnx', 'drone v2': tp.ROOT / 'public/models/hly-v2.onnx',
+              'drone v3': tp.ROOT / 'public/models/hly-v3.onnx'}  # v2 and v3 trained on these six photos
     rows = {k: {'groups': field['groups'][k], 'field_density': round(manual[k], 4)} for k in manual}
     for key in manual:
         bgr = cv2.imread(str(data / 'TMT-TaiPo-2026-11-16' / f'DJI_{key}.JPG'))
@@ -34,7 +35,7 @@ def main(data):
         mask, regions = tp.keep_regions(tp.aerial_mask(session(tp.ROOT / 'public/models/solar.onnx'), rgb, .35), 100)
         rows[key]['aerial at 1536 px'] = {'density': round(float(mask.mean()), 4), 'regions': regions}
     summary = {}
-    for name in ('drone v1', 'drone v2', 'aerial at 1536 px'):
+    for name in ('drone v1', 'drone v2', 'drone v3', 'aerial at 1536 px'):
         dens = np.array([rows[k][name]['density'] for k in rows]); man = np.array([manual[k] for k in rows])
         regs = sum(rows[k][name]['regions'] for k in rows); groups = sum(field['groups'].values())
         summary[name] = {'mean_density': round(float(dens.mean()), 4), 'mean_abs_error': round(float(np.abs(dens - man).mean()), 4),

@@ -158,6 +158,19 @@ The user's field-check board counts roof groups with panels on frames 585, 588, 
 
 The field figures rest on rough assumptions, so this checks agreement with the field method rather than ground truth. Together with the four-view cross-validation (v1 setup 64.9%, v2 64.2%), it led the app back to v1 in version 2.11. `screen_v2.py --model v1` writes the v1 report used by Flight check ([v1-screen.csv](v1-screen.csv), [v1-scores.json](v1-scores.json), [v1-overlays.json](v1-overlays.json)).
 
+## Labelling every untraced photo with YOLO alone
+
+Earlier fits labelled the untraced photos where the drone model and the aerial YOLO model agreed, so the student partly relearned the drone model's own mistakes. [train_yolo_labels.py](train_yolo_labels.py) tried YOLO alone as the labeller for all 152 untraced overhead photos. Solar was YOLO's 0.35 mask in regions of at least 60 pixels; background was outside a 3-pixel band around its 0.20 mask. The run then trained on all 160 photos with the same cross-validation, four views and ±10-frame buffer as the expanded fit.
+
+| Held-out mean, four views | IoU | Precision | Recall | Frames better than v1 |
+| --- | ---: | ---: | ---: | ---: |
+| v1 (8 traced photos only) | 64.9% | 72.8% | 85.5% | |
+| YOLO-labelled, all 160 photos | 59.3% | 69.4% | 82.7% | 3 of 8 |
+
+It lost 5.6 points, with frame 464 falling from 74.7% to 41.2%. YOLO's false positives on drone photos became training targets. Automatic labelling, by agreement or by YOLO alone, has not beaten the eight traced photos. Hand-checked labels are the remaining route. [Results](yolo-label-validation.json)
+
+The user chose this model for the website in version 2.13 as **HLY v3** (`hly-v3.onnx`, [hly-v3.json](hly-v3.json)). On the six field-checked Tai Mei Tuk / Tai Po photos, its density was 0.57 points from the field estimate, against 0.67 for v1. Those photos were in its training set. `screen_v2.py --model v3` writes the v3 report used by Flight check.
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.

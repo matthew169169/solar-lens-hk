@@ -15,6 +15,7 @@ export function flightRows(csv) {
 const roleText = {
   traced: 'Training · manually traced',
   pseudo: 'Training · model agreement',
+  yolo: 'Training · YOLO labels',
   screened: 'Screening only',
   oblique: 'Skipped · oblique view',
   'close-up': 'Skipped · close-up',
@@ -23,7 +24,7 @@ const roleText = {
 
 // Reports name their model in the role column: v1_role (live from 2.11) or v2_role.
 export function screenModel(csv) {
-  const match = /^frame,flight,(v[12])_role,regions,mask_percent\r?$/.exec(csv.slice(0, csv.indexOf('\n')));
+  const match = /^frame,flight,(v[1-3])_role,regions,mask_percent\r?$/.exec(csv.slice(0, csv.indexOf('\n')));
   if (!match) throw Error('Unexpected drone report');
   return match[1];
 }
@@ -36,7 +37,7 @@ export function currentRows(csv) {
   return lines.map(line => {
     const cells = line.split(',');
     const [id, flight, role, count, value] = cells;
-    const fit = role === 'traced' || role === 'pseudo';
+    const fit = role === 'traced' || role === 'pseudo' || role === 'yolo';
     const skipped = !fit && role !== 'screened';
     if (cells.length !== 5 || !/^0\d{3}$/.test(id) || seen.has(id) || !['HLY', 'TMT'].includes(flight) ||
         !Object.hasOwn(roleText, role) || (skipped ? count !== '' || value !== ''
@@ -88,9 +89,9 @@ export function mountScreen(root, csv, current, inspect) {
     el('#screen-summary').textContent = `${flight.value === 'legacy' ? 'HLY V1 · ARCHIVE' : 'HLY ' + name} · ${rows.length} PHOTOS`;
     el('#screen-scope').options[1].textContent = tmt ? 'Skipped photos' : 'Screening only';
     el('#screen-caption').textContent = 'Each bar shows the share of one photo covered by predicted solar pixels. ' +
-      (tmt ? (rows.some(r => r.fit) ? 'Gold marks the 46 photos with model-generated labels. ' : `None of these photos trained ${model}. `) +
+      (tmt ? (rows.some(r => r.fit) ? `Gold marks the ${rows.filter(r => r.fit).length} photos with model-generated labels. ` : `None of these photos trained ${model}. `) +
         'Grey marks the 22 photos skipped for angle or scale.'
-        : 'Gold marks the eight traced training photos. Overlapping views can repeat roofs.');
+        : `Gold marks the ${rows.filter(r => r.fit).length} training photos. Overlapping views can repeat roofs.`);
     const filter = el('#screen-scope').value, sort = el('#screen-sort').value;
     visible = rows.filter(r => filter === 'all' || r.fit === (filter === 'fit'));
     visible.sort((a, b) => sort === 'frame' ? +a.frame - +b.frame : (b[sort] ?? -1) - (a[sort] ?? -1));
