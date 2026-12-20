@@ -53,3 +53,12 @@ test('library exports preserve each study assumptions, period and identity', () 
   assert.equal(out.features[1].properties.count, 4);
   assert.equal(out.features[0].properties.count, 1);
 });
+
+test('settings errors name the field and its allowed range', async () => {
+  const { normalizeSettings } = await import('../src/project-data.js');
+  assert.throws(() => normalizeSettings({ tilt: '120' }), /Panel tilt must be between 0 and 80 degrees/);
+  assert.throws(() => normalizeSettings({ moduleArea: '0' }), /Module area must be between 0\.1 and 20 m²/);
+  assert.throws(() => normalizeSettings({ threshold: '2' }), /Detection threshold must be between 0\.10 and 0\.95/);
+  assert.throws(() => normalizeSettings({ gsd: '.2' }), /Working resolution must be 0\.06, 0\.10 or 0\.15/);
+  assert.equal(normalizeSettings({ tilt: '' }).tilt, '');
+});
