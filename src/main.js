@@ -133,7 +133,7 @@ function showScanAdvice(current, issue) {
     body = 'This scan cannot establish that the roof has no solar panels. ' + emptyReason(current.run);
   } else if (wrongModel) {
     title = 'Use the aerial detector for this survey';
-    body = 'Drone · HLY v2 is designed for close overhead images. It reduces this wide survey to 1,536 pixels or less. ' +
+    body = MODELS.drone.label + ' is designed for close overhead images. It reduces this wide survey to 1,536 pixels or less. ' +
       (attach ? 'Attach the original TIFF for a new aerial scan.' : 'Switch to Aerial · YOLOv8s before scanning.');
   } else if (recovered) {
     title = 'Aerial results recovered';

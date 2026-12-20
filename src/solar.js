@@ -187,7 +187,7 @@ export function mountSolar(page, download, setTab) {
 // selectable. No nearest-station claim or user coordinates are needed.
 const references = {
   haeco: ['Chek Lap Kok','Islands District'], fairviewpark: ['Yuen Long Park','Yuen Long'],
-  honglokyuen: ['Tai Po','Tai Po'], taipo: ['Tai Po','Tai Po'], yl: ['Yuen Long Park','Yuen Long'],
+  honglokyuen: ['Tai Po','Tai Po'], taipo: ['Tai Po','Tai Po'], tmt: ['Tai Po','Tai Po'], yl: ['Yuen Long Park','Yuen Long'],
   cheungchau: ['Cheung Chau','Islands District'], lamma: ['Cheung Chau','Islands District'],
   saikung: ['Sai Kung','Sai Kung'], ymt: ["King's Park",'Yau Tsim Mong'], sheko: ['Stanley','Southern District'],
 };

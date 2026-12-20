@@ -26,7 +26,7 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 
 - The drone model averages four flipped views per tile (+1.1 points of held-out IoU for v2).
 - Robust outline clipping and merging, so a geometry error can no longer fail a photo.
-- Two more training configurations were scored under flips. Neither beat the traced-only setup, so HLY v2 stays. See the [v2.8 notes](releases/v2.8.md).
+- Two more training configurations were scored under flips. Neither beat the traced-only setup. In v2.11 the app returned to HLY v1, after the field check on the 16 Nov flight also favoured it. See the [v2.8 notes](releases/v2.8.md).
 - **Next for training:** review 4–6 frames from the 16 Nov flight in the app and export them as training labels. This creates an independent test set for village scenes and real labels for the next model.
 
 ## Phase 2 · Measurement for drone photos (planned)

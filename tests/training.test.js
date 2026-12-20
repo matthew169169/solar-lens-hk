@@ -54,7 +54,8 @@ test('all eight v2 overlays match their validation fold, live settings and scree
 test('replaying v2 matched the published weights and each fit received the recorded photos', () => {
   const fit = json('fit.json');
   const meta = json('hly-v2.json');
-  assert.equal(fit.original, manifest.sha256);
+  // v2 is no longer the live model (2.11); it is recorded under the manifest's experiments.
+  assert.equal(fit.original, manifest.experiments.find(m => m.model === 'solar-lens/hly-v2').sha256);
   assert.equal(fit.replay, fit.original);
   assert.notEqual(fit.candidate, fit.original);
   for (const key of ['steps', 'seed', 'band', 'share']) assert.equal(fit[key], meta[key]);
@@ -101,4 +102,27 @@ test('the expanded trial uses every eligible photo and applies the release rule 
     assert.deepEqual([frame,flight,+regions,+coverage], ['0'+record.frame,record.flight,record.regions,record.percent]);
     assert.ok(+nextRegions > 0 && +nextCoverage > 0 && +nextCoverage <= 100);
   }
+});
+
+test('live v1 report screens both flights, and its held-out scores match the four-view evaluation', async () => {
+  const { screenModel } = await import('../src/flight-screen.js');
+  const input = read('v1-screen.csv');
+  assert.equal(screenModel(input), 'v1');
+  const rows = currentRows(input);
+  assert.equal(rows.length, 182);
+  for (const [role, count] of Object.entries({ traced: 8, screened: 152, oblique: 18, 'low pass': 3, 'close-up': 1 }))
+    assert.equal(rows.filter(r => r.role === role).length, count);
+  assert.equal(rows.filter(r => r.fit).length, 8, 'v1 trained on the eight traces only');
+  assert.deepEqual(rows.filter(r => !r.skipped).map(r => r.frame), screen.filter(r => !r.skipped).map(r => r.frame));
+  const scores = json('v1-scores.json'), paths = json('v1-overlays.json');
+  const reference = json('v2-flip-evaluation.json').rows.filter(r => r.kind === 'traced');
+  for (const row of rows.filter(r => r.role === 'traced')) {
+    const { validation, deployed } = scores[row.frame];
+    const flip4 = reference.find(r => r.frame === row.frame).flip4;
+    for (const m of ['precision', 'recall', 'iou']) assert.ok(Math.abs(validation[m] - flip4[m]) < .000051);
+    assert.equal(deployed.coverage, row.percent);
+    assert.equal(deployed.regions, row.regions);
+    for (const kind of ['validation', 'deployed']) assert.ok(paths[row.frame][kind].length > 0);
+  }
+  assert.throws(() => screenModel(input.replace('v1_role', 'v3_role')));
 });

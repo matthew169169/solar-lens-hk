@@ -145,6 +145,19 @@ Use **Export results → Training labels** with the original 16∶9 drone photos
 The importer checks sampled fingerprint, byte length, dimensions, polygon validity and review state. It rejects duplicates, ambiguous legacy exclusions, empty reviews and conflicting labels. Export older partial reviews again if they have excluded outlines without a review flag. Reviewed images supersede corresponding pseudo-labelled copies. A repeated traced image cannot join a validation fold under a new filename. Never use the browser test export as real supervision.
 
 
+## Field check on the 16 November flight
+
+The user's field-check board counts roof groups with panels on frames 585, 588, 590, 591, 597 and 605 (47, 35, 44, 42, 54 and 38 groups). It assumes 6 × 6 m per group and a 32,500 m² footprint per photo. Density is groups × 36 ÷ 32,500, a mean of 4.8%. Model coverage estimates the same ratio without a scale. [field_check.py](field_check.py) compares them using [field-checks.json](field-checks.json) and writes [field-check-results.json](field-check-results.json).
+
+| Model, four views for drone | Mean density | Mean absolute error | Correlation | Regions per field group |
+| --- | ---: | ---: | ---: | ---: |
+| Field estimate | 4.80% | | | |
+| Drone v1 | 5.35% | 0.67 points | 0.85 | 1.05 |
+| Drone v2 | 5.67% | 0.87 points | 0.85 | 1.07 |
+| Aerial at 1,536 px | 4.89% | 0.40 points | 0.94 | 1.06 |
+
+The field figures rest on rough assumptions, so this checks agreement with the field method rather than ground truth. Together with the four-view cross-validation (v1 setup 64.9%, v2 64.2%), it led the app back to v1 in version 2.11. `screen_v2.py --model v1` writes the v1 report used by Flight check ([v1-screen.csv](v1-screen.csv), [v1-scores.json](v1-scores.json), [v1-overlays.json](v1-overlays.json)).
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.

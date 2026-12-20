@@ -2,10 +2,12 @@
 export const MODELS = {
   aerial: { id: 'finloop/yolov8s-seg-solar-panels', label: 'Aerial · YOLOv8s', file: 'solar.onnx',
     threshold: '.35', method: 'YOLOv8s solar segmentation, tiled mask union' },
-  // v2 adds the 16 Nov 2026 TMT/Tai Po flight. Scans saved with hly-v1 keep that ID,
-  // so comparisons with them are flagged as mixed detectors.
-  drone: { id: 'solar-lens/hly-v2', label: 'Drone · HLY v2', file: 'hly-v2.onnx',
-    threshold: '.50', flips: 4, method: 'HLY v2 drone segmentation, 4 flipped views averaged, tiled mask union' },
+  // v1 trains on the eight traced HLY frames only. v2 (with the 16 Nov flight) was
+  // live in versions 2.7-2.10; under four flipped views it scored below v1 on held-out
+  // traces and on the TMT field check, so v1 returned in 2.11. Scans keep their model ID,
+  // so comparisons between v1 and v2 scans are flagged as mixed detectors.
+  drone: { id: 'solar-lens/hly-v1', label: 'Drone · HLY v1', file: 'hly-v1.onnx',
+    threshold: '.50', flips: 4, method: 'HLY v1 drone segmentation, 4 flipped views averaged, tiled mask union' },
 };
 
 export function modelFor(settings) {

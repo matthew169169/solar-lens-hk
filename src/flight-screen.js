@@ -21,9 +21,17 @@ const roleText = {
   'low pass': 'Skipped · low pass',
 };
 
+// Reports name their model in the role column: v1_role (live from 2.11) or v2_role.
+export function screenModel(csv) {
+  const match = /^frame,flight,(v[12])_role,regions,mask_percent\r?$/.exec(csv.slice(0, csv.indexOf('\n')));
+  if (!match) throw Error('Unexpected drone report');
+  return match[1];
+}
+
 export function currentRows(csv) {
+  screenModel(csv);
   const lines = csv.trim().split(/\r?\n/);
-  if (lines.shift() !== 'frame,flight,v2_role,regions,mask_percent') throw Error('Unexpected drone report');
+  lines.shift();
   const seen = new Set();
   return lines.map(line => {
     const cells = line.split(',');
@@ -39,10 +47,10 @@ export function currentRows(csv) {
 }
 
 export function mountScreen(root, csv, current, inspect) {
-  const v2 = currentRows(current);
+  const model = screenModel(current), name = model.toUpperCase(), live = currentRows(current);
   const sets = {
-    hly: v2.filter(row => row.flight === 'HLY'),
-    tmt: v2.filter(row => row.flight === 'TMT'),
+    hly: live.filter(row => row.flight === 'HLY'),
+    tmt: live.filter(row => row.flight === 'TMT'),
     legacy: flightRows(csv).map(row => ({ ...row, role: row.fit ? 'traced' : 'screened' })),
   };
   root.innerHTML = `
@@ -50,7 +58,7 @@ export function mountScreen(root, csv, current, inspect) {
     <h2>Explore both flights</h2>
     <p id="screen-caption"></p>
     <div class="screen-tools">
-      <label>Flight and detector<select id="screen-flight"><option value="hly">12 Nov · Hong Lok Yuen · v2</option><option value="tmt">16 Nov · Tai Mei Tuk / Tai Po · v2</option><option value="legacy">12 Nov · Hong Lok Yuen · v1</option></select></label>
+      <label>Flight and detector<select id="screen-flight"><option value="hly">12 Nov · Hong Lok Yuen · ${model}</option><option value="tmt">16 Nov · Tai Mei Tuk / Tai Po · ${model}</option><option value="legacy">12 Nov · Hong Lok Yuen · v1 archive (one view)</option></select></label>
       <label>Photos<select id="screen-scope"><option value="all">All photos</option><option value="other">Screening only</option><option value="fit">Training photos</option></select></label>
       <label>Order<select id="screen-sort"><option value="frame">Flight order</option><option value="percent">Highest coverage</option><option value="regions">Most regions</option></select></label>
       <label>Frame<select id="screen-frame"></select></label>
@@ -77,10 +85,11 @@ export function mountScreen(root, csv, current, inspect) {
   function draw() {
     const rows = sets[flight.value], tmt = flight.value === 'tmt';
     const max = Math.max(...rows.map(r => r.percent ?? 0), 1);
-    el('#screen-summary').textContent = `${flight.value === 'legacy' ? 'HLY V1 · ARCHIVE' : 'HLY V2'} · ${rows.length} PHOTOS`;
+    el('#screen-summary').textContent = `${flight.value === 'legacy' ? 'HLY V1 · ARCHIVE' : 'HLY ' + name} · ${rows.length} PHOTOS`;
     el('#screen-scope').options[1].textContent = tmt ? 'Skipped photos' : 'Screening only';
     el('#screen-caption').textContent = 'Each bar shows the share of one photo covered by predicted solar pixels. ' +
-      (tmt ? 'Gold marks the 46 photos with model-generated labels. Grey marks the 22 photos skipped for angle or scale.'
+      (tmt ? (rows.some(r => r.fit) ? 'Gold marks the 46 photos with model-generated labels. ' : `None of these photos trained ${model}. `) +
+        'Grey marks the 22 photos skipped for angle or scale.'
         : 'Gold marks the eight traced training photos. Overlapping views can repeat roofs.');
     const filter = el('#screen-scope').value, sort = el('#screen-sort').value;
     visible = rows.filter(r => filter === 'all' || r.fit === (filter === 'fit'));
