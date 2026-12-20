@@ -1,5 +1,5 @@
 import * as ort from 'onnxruntime-web';
-import { decode, decodeDrone } from './postprocess.js';
+import { decode, decodeDrone, FLIP_VIEWS, flipPlanes, averageViews } from './postprocess.js';
 import { modelFor } from './models.js';
 
 let session, detector;
@@ -26,13 +26,30 @@ self.onmessage = async ({ data }) => {
         rgb[size + i] = rgba[i * 4 + 1] / 255;
         rgb[size * 2 + i] = rgba[i * 4 + 2] / 255;
       }
+      if (detector === 'drone') {
+        // Four flipped views, averaged before the cutoff (see postprocess.js).
+        const views = [];
+        for (const [horizontal, vertical] of FLIP_VIEWS) {
+          const input = new ort.Tensor('float32', flipPlanes(rgb, 3, 640, 640, horizontal, vertical), [1, 3, 640, 640]);
+          let raw;
+          try {
+            raw = await session.run({ [session.inputNames[0]]: input });
+            const output = Object.values(raw)[0];
+            if (output?.dims?.join(',') !== '1,1,320,320') throw new Error('Unexpected drone segmentation output.');
+            views.push({ data: Float32Array.from(output.data), horizontal, vertical });
+          } finally {
+            if (raw) for (const tensor of Object.values(raw)) tensor.dispose();
+            input.dispose();
+          }
+        }
+        self.postMessage({ id, result: decodeDrone({ dims: [1, 1, 320, 320], data: averageViews(views, 320, 320) }, data.threshold) });
+        return;
+      }
       const input = new ort.Tensor('float32', rgb, [1, 3, 640, 640]);
       let raw;
       try {
         raw = await session.run({ [session.inputNames[0]]: input });
-        const outputs = Object.values(raw);
-        const result = detector === 'drone' ? decodeDrone(outputs[0], data.threshold) : decode(outputs, data.threshold);
-        self.postMessage({ id, result });
+        self.postMessage({ id, result: decode(Object.values(raw), data.threshold) });
       } finally {
         if (raw) for (const tensor of Object.values(raw)) tensor.dispose();
         input.dispose();

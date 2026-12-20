@@ -40,7 +40,10 @@ export function mountBatch(page, hooks) {
         <div class="table-scroll"><table class="batch-table"><thead><tr><th>Photo</th><th>Date</th><th>Status</th><th>Regions</th><th>Coverage</th><th></th></tr></thead><tbody id="batch-rows"></tbody></table></div></div>
     </section>`;
   const el = id => page.querySelector('#' + id);
-  let files = [], rows = [], running = false, stop = false;
+  let files = [], rows = [], running = false, stop = false, lastDraw = 0;
+  // Redrawing every row after each photo grows quadratically on large surveys.
+  // While a batch runs, redraw at most a few times a second; always draw at the end.
+  const renderSoon = () => { const now = performance.now(); if (!running || now - lastDraw > 400) { lastDraw = now; render(); } };
 
   function pick(list) {
     if (running) return;
@@ -111,7 +114,7 @@ export function mountBatch(page, hooks) {
         if (stop) { row.status = 'stopped'; continue; }
         let image;
         try {
-          row.status = 'reading'; progress(i, 0, `Reading ${row.name}`); render();
+          row.status = 'reading'; progress(i, 0, `Reading ${row.name}`); renderSoon();
           image = await openImage(row.file);
           Object.assign(row, { date: image.date, width: image.meta.width, height: image.meta.height });
           const w = Math.min(240, image.meta.width), h = Math.max(1, Math.round(w * image.meta.height / image.meta.width));
@@ -119,7 +122,7 @@ export function mountBatch(page, hooks) {
           row.sky = skyShare(small.getContext('2d').getImageData(0, 0, w, h).data, w, h);
           row.thumb = small.toDataURL('image/jpeg', .7); small.width = small.height = 0;
           if (skip && looksOblique(row.sky)) { row.status = 'oblique'; continue; }
-          row.status = 'scanning'; render();
+          row.status = 'scanning'; renderSoon();
           const source = await prepareDetectionImage(image);
           const result = await detect(source, settings, (p, text) => progress(i, p, `${i + 1} of ${rows.length} · ${text}`));
           const measured = summary({ meta: image.meta, features: result.features, analyzed: true }, settings);
@@ -131,7 +134,7 @@ export function mountBatch(page, hooks) {
             // A detector that cannot load fails every photo the same way. Stop instead.
             if (modelFailure(e.message)) { stop = true; row.note = 'The detector could not load, so the batch stopped. Reload the page and try again. ' + row.note; }
           }
-        } finally { releaseImage(image); render(); }
+        } finally { releaseImage(image); renderSoon(); }
       }
     } finally {
       running = false; hooks.setBusy(false);

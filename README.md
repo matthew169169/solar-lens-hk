@@ -2,6 +2,10 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Flipped views and sturdier geometry · v2.8
+
+The drone detector now averages four flipped views of every tile. In cross-validation on traced Hong Lok Yuen frames, this raised mean IoU for the shipped v2 setup from 63.1% to 64.2%, improving 7 of 8 frames. A floating-point failure in outline clipping could stop a photo from scanning; outlines are now snapped to a fine grid, and fallbacks keep every photo scannable. See the [v2.8 notes](docs/releases/v2.8.md).
+
 ## Whole flights and training labels · v2.7
 
 Open [Batch scan](https://matthew169169.github.io/solar-lens-hk/#batch) to scan a folder of drone photos or survey tiles in one run. Oblique views with sky across the top are skipped automatically. Results rank every photo by coverage and region count, export as CSV, and open in Comparison without rescanning. After reviewing a photo, **Export results → Training labels** saves reviewed outlines, excluded false positives and unreviewed candidates in photo pixels for `research/hly/train_pseudo.py`. The [v2.7 notes](docs/releases/v2.7.md) cover the oblique check, the 16 November TMT/Tai Po flight and the drone model results. The [roadmap](docs/ROADMAP.md) sets out the next phases.
@@ -51,7 +55,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs 75 tests covering batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
+`npm test` runs 81 tests covering flipped views, robust clipping, batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The selected ONNX model is loaded on demand.
 
 ## Features
 

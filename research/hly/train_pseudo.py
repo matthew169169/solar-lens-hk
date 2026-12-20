@@ -8,6 +8,9 @@ uncertain band in between carries no loss. The traced HLY frames keep full weigh
 Cross-validation trains each fold twice from the same seed: once on six traced
 frames, then again with the pseudo-labelled flight. The pseudo-labels for a fold
 come from that fold's own six-frame teacher, so its two test frames are never seen.
+With --teacher-run, each fold's teacher is instead an earlier run's fold student
+(a second self-training round). Held-out frames are scored as the app scans them
+since v2.8: interpolated edges and four flipped views averaged per tile.
 
     python research/hly/train_pseudo.py ../flight-data /tmp/hly-pseudo --extra TMT-TaiPo-2026-11-16
 """
@@ -44,12 +47,18 @@ def tiles(rgb):
             yield x, y, left, top, batch
 
 
-def drone_mask(model, rgb, threshold):
-    """Interpolated drone mask, as in the v2.6 browser decoder."""
+FLIPS = [lambda a: a, lambda a: a[..., ::-1], lambda a: a[..., ::-1, :], lambda a: a[..., ::-1, ::-1]]
+
+
+def drone_mask(model, rgb, threshold, flips=False):
+    """Interpolated drone mask, as in the browser decoder. With flips, each tile also
+    runs mirrored left-right, top-bottom and both; logits are unflipped and averaged (v2.8)."""
     out = np.zeros(rgb.shape[:2], np.uint8)
     cutoff = np.log(threshold / (1 - threshold))
+    name = model.get_inputs()[0].name
     for x, y, left, top, batch in tiles(rgb):
-        logits = model.run(None, {model.get_inputs()[0].name: batch})[0][0, 0]
+        views = FLIPS if flips else FLIPS[:1]
+        logits = np.mean([f(model.run(None, {name: np.ascontiguousarray(f(batch))})[0])[0, 0] for f in views], axis=0)
         mask = (cv2.resize(logits, (640, 640), interpolation=cv2.INTER_LINEAR) > cutoff).astype(np.uint8)
         dst = out[y:y + 512, x:x + 512]
         dst[:] = mask[y - top:y - top + dst.shape[0], x - left:x - left + dst.shape[1]]
@@ -98,11 +107,11 @@ def read_extra(folder):
     return frames
 
 
-def pseudo_labels(extra, teacher, aerial, band=7):
+def pseudo_labels(extra, teacher, aerial, band=7, aerial_cut=.35):
     labelled = {}
     for key, rgb in extra.items():
         drone_hi = drone_mask(teacher, rgb, .5)
-        aerial_hi = aerial_mask(aerial, rgb, .35)
+        aerial_hi = aerial_mask(aerial, rgb, aerial_cut)
         positive, _ = keep_regions(drone_hi & aerial_hi, 60)
         candidates = drone_mask(teacher, rgb, .3) | aerial_mask(aerial, rgb, .2)
         uncertain = cv2.dilate(candidates, np.ones((band, band), np.uint8))
@@ -206,8 +215,8 @@ def train(frames, steps, dest, extra_share):
     return dest
 
 
-def score(model, rgb, truth):
-    mask, regions = keep_regions(drone_mask(model, rgb, .5), 100)
+def score(model, rgb, truth, flips=True):
+    mask, regions = keep_regions(drone_mask(model, rgb, .5, flips), 100)
     tp = int(np.count_nonzero(mask & truth))
     found, traced = int(mask.sum()), int(truth.sum())
     return dict(precision=tp / max(found, 1), recall=tp / traced, iou=tp / (found + traced - tp), regions=regions)
@@ -225,6 +234,10 @@ def main():
     parser.add_argument('--final', action='store_true', help='Also train the eight-frame model with the extra flight')
     parser.add_argument('--reviewed', type=Path, action='append', default=[], help='Training-labels export from the app (repeatable)')
     parser.add_argument('--reviewed-photos', type=Path, help='Folder holding the original photos named in the exports')
+    parser.add_argument('--aerial-positive', type=float, default=.35, help='Aerial cutoff that must agree with the drone teacher for a positive')
+    parser.add_argument('--teacher-run', type=Path, help='Self-training round: use fold-*-pseudo.onnx from this earlier run as each fold teacher')
+    parser.add_argument('--final-teacher', type=Path, default=ROOT / 'public/models/hly-v1.onnx')
+    parser.add_argument('--final-name', default='hly-v2')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cv2.setNumThreads(1)
@@ -241,9 +254,11 @@ def main():
     for fold in FOLDS[:args.folds]:
         name = '-'.join(fold)
         base = {k: v for k, v in hly.items() if k not in fold}  # reviewed frames always train
-        teacher_path = train(base, args.steps, args.out / f'fold-{name}-traced.onnx', 0)
+        # 'traced' scores the fold teacher: a six-frame traced model, or the earlier round's student.
+        teacher_path = (args.teacher_run / f'fold-{name}-pseudo.onnx' if args.teacher_run
+                        else train(base, args.steps, args.out / f'fold-{name}-traced.onnx', 0))
         teacher = session(teacher_path)
-        labelled = pseudo_labels(extra, teacher, aerial, args.band)
+        labelled = pseudo_labels(extra, teacher, aerial, args.band, args.aerial_positive)
         mixed = {**base, **{'x' + k: v for k, v in labelled.items()}}
         student = session(train(mixed, args.steps, args.out / f'fold-{name}-pseudo.onnx', args.share))
         for key in fold:
@@ -255,15 +270,18 @@ def main():
         summary = {kind: {m: round(float(np.mean([r[kind][m] for r in results])), 4) for m in ('precision', 'recall', 'iou')}
                    for kind in ('traced', 'pseudo')}
         print('mean', json.dumps(summary), flush=True)
-        (args.out / 'cross-validation.json').write_text(json.dumps(dict(steps=args.steps, share=args.share, band=args.band, folds=results, mean=summary,
+        (args.out / 'cross-validation.json').write_text(json.dumps(dict(steps=args.steps, share=args.share, band=args.band, aerial_positive=args.aerial_positive,
+                                                                       teacher=str(args.teacher_run or 'six traced frames'), folds=results, mean=summary,
                                                                        extra_frames=OVERHEAD), indent=1))
     if args.final:
-        labelled = pseudo_labels(extra, session(ROOT / 'public/models/hly-v1.onnx'), aerial, args.band)
+        labelled = pseudo_labels(extra, session(args.final_teacher), aerial, args.band, args.aerial_positive)
         coverage = {k: round(100 * float(m.mean()), 3) for k, (_, m, _) in labelled.items()}
-        final = train({**hly, **{'x' + k: v for k, v in labelled.items()}}, args.steps, args.out / 'hly-v2.onnx', args.share)
+        final = train({**hly, **{'x' + k: v for k, v in labelled.items()}}, args.steps, args.out / f'{args.final_name}.onnx', args.share)
         digest = hashlib.sha256(final.read_bytes()).hexdigest()
-        (args.out / 'hly-v2.json').write_text(json.dumps(dict(sha256=digest, bytes=final.stat().st_size, pseudo_coverage=coverage), indent=1))
-        print('hly-v2.onnx', digest, flush=True)
+        (args.out / f'{args.final_name}.json').write_text(json.dumps(dict(sha256=digest, bytes=final.stat().st_size, teacher=args.final_teacher.name,
+                                                                         steps=args.steps, share=args.share, band=args.band, aerial_positive=args.aerial_positive,
+                                                                         pseudo_coverage=coverage), indent=1))
+        print(f'{args.final_name}.onnx', digest, flush=True)
 
 
 if __name__ == '__main__':
