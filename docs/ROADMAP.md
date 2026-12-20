@@ -57,3 +57,7 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 1. **Approximate drone scale.** Ship it as an opt-in approximation, or keep drone photos unscaled until orthorectified?
 2. **Field sheets.** Share the TMT/Tai Po marked sheets, or confirm they are unavailable.
 3. **First Drive link** (`141up7…`) returns "not found". Re-share it if it holds labels or field notes.
+
+### v2.13
+
+At the user's request the drone detector is HLY v3, trained on all 160 overhead drone photos with YOLO labels. It scored 59.3% held-out IoU against 64.9% for v1. Hand-checked labels remain the most promising way to improve the drone model. See the [v2.13 notes](releases/v2.13.md).

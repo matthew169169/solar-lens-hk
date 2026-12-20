@@ -104,7 +104,7 @@ test('the expanded trial uses every eligible photo and applies the release rule 
   }
 });
 
-test('live v1 report screens both flights, and its held-out scores match the four-view evaluation', async () => {
+test('v1 report screens both flights, and its held-out scores match the four-view evaluation', async () => {
   const { screenModel } = await import('../src/flight-screen.js');
   const input = read('v1-screen.csv');
   assert.equal(screenModel(input), 'v1');
@@ -124,5 +124,26 @@ test('live v1 report screens both flights, and its held-out scores match the fou
     assert.equal(deployed.regions, row.regions);
     for (const kind of ['validation', 'deployed']) assert.ok(paths[row.frame][kind].length > 0);
   }
-  assert.throws(() => screenModel(input.replace('v1_role', 'v3_role')));
+  assert.throws(() => screenModel(input.replace('v1_role', 'v4_role')));
+});
+
+test('live v3 report trains on every eligible photo, and its held-out scores match the YOLO-label run', async () => {
+  const { screenModel } = await import('../src/flight-screen.js');
+  const input = read('v3-screen.csv');
+  assert.equal(screenModel(input), 'v3');
+  const rows = currentRows(input);
+  assert.equal(rows.length, 182);
+  for (const [role, count] of Object.entries({ traced: 8, yolo: 152, oblique: 18, 'low pass': 3, 'close-up': 1 }))
+    assert.equal(rows.filter(r => r.role === role).length, count);
+  assert.equal(rows.filter(r => r.fit).length, 160);
+  assert.equal(Object.keys(json('hly-v3.json').crops).length, 160);
+  const scores = json('v3-scores.json'), paths = json('v3-overlays.json');
+  const trial = Object.fromEntries(json('yolo-label-validation.json').folds.map(r => [r.frame, r.yolo_labels]));
+  for (const row of rows.filter(r => r.role === 'traced')) {
+    const { validation, deployed } = scores[row.frame];
+    for (const m of ['precision', 'recall', 'iou']) assert.ok(Math.abs(validation[m] - trial[row.frame][m]) < .000051);
+    assert.equal(deployed.coverage, row.percent);
+    assert.equal(deployed.regions, row.regions);
+    for (const kind of ['validation', 'deployed']) assert.ok(paths[row.frame][kind].length > 0);
+  }
 });

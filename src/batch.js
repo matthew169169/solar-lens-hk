@@ -24,7 +24,7 @@ export function mountBatch(page, hooks) {
       </div>
     </section>
     <section class="batch-controls">
-      <label>Detector<select id="batch-detector"><option value="drone">Drone · HLY v1</option><option value="aerial">Aerial · YOLOv8s</option></select></label>
+      <label>Detector<select id="batch-detector"><option value="drone">Drone · HLY v3</option><option value="aerial">Aerial · YOLOv8s</option></select></label>
       <label class="check-label"><input type="checkbox" id="batch-skip" checked /> Skip photos that look oblique</label>
       <div class="batch-actions"><button class="button primary" id="batch-start" disabled>Scan photos</button><button class="text-button" id="batch-cancel" hidden>Stop after this photo</button></div>
       <p class="batch-help">Oblique check: a photo is skipped when at least half of its top strip looks like sky. Drone scans cap the long edge at 1,536 px. Wide survey TIFFs use the aerial detector automatically. Results stay in this tab until you reload.</p>

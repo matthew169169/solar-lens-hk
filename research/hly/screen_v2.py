@@ -23,21 +23,22 @@ def screen(data, folds, out, name='v2'):
     out.mkdir(parents=True, exist_ok=True)
     paths, roles = inventory(data)
     model_path = MODELS / f'hly-{name}.onnx'
-    expected = (json.loads((HERE / 'hly-v2.json').read_text())['sha256'] if name == 'v2'
+    expected = (json.loads((HERE / f'hly-{name}.json').read_text())['sha256'] if name in ('v2', 'v3')
                 else json.loads((HERE / 'results.json').read_text())['modelSha256'])
     check(digest(model_path) == expected, 'Model mismatch')
-    kind = 'pseudo' if name == 'v2' else 'traced'  # fold weights and flip-evaluation rows
+    kind = {'v1': 'traced', 'v2': 'pseudo', 'v3': None}[name]  # fold weights and flip-evaluation rows
+    v3 = {r['frame']: r['yolo_labels'] for r in json.loads((HERE / 'yolo-label-validation.json').read_text())['folds']}
     model = session(model_path)
     frames = read_frames(data / 'HLY')
     reference = json.loads((HERE / 'v2-flip-evaluation.json').read_text())
     results, overlays = {}, {}
     for fold in FOLDS:
-        fold_model = session(folds / f"fold-{'-'.join(fold)}-{kind}.onnx")
+        fold_model = session(folds / f"fold-{'-'.join(fold)}{'-' + kind if kind else ''}.onnx")
         for key in fold:
             rgb, truth, _ = frames[key]
             mask, n = keep_regions(drone_mask(fold_model, rgb, .5, True), 100)
             results[key] = {'validation': scores(mask, truth, n)}
-            prior = next(row['flip4'] for row in reference['rows'] if row['kind'] == kind and row['frame'] == key)
+            prior = v3[key] if name == 'v3' else next(row['flip4'] for row in reference['rows'] if row['kind'] == kind and row['frame'] == key)
             check(all(round(v, 4) == results[key]['validation'][k] for k, v in prior.items()), f'Fold mismatch {key}')
             overlays[key] = {'validation': contours(mask)}
     print('Checked eight held-out predictions')
@@ -57,7 +58,10 @@ def screen(data, folds, out, name='v2'):
                 results[trace]['deployed'] = scores(mask, frames[trace][1], n)
                 overlays[trace]['deployed'] = contours(mask)
             # v1 trained on the traces only, so every other eligible photo is screening for it.
-            if role == 'pseudo' and (flight == 'HLY' or name == 'v1'):
+            # v3 trained on every eligible photo, with labels from the aerial YOLO model.
+            if role == 'pseudo' and name == 'v3':
+                role = 'yolo'
+            elif role == 'pseudo' and (flight == 'HLY' or name == 'v1'):
                 role = 'screened'
             writer.writerow([key, flight, role, n, round(100 * float(mask.mean()), 3)])
             if i % 10 == 0:
@@ -70,6 +74,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('data', 'folds', 'out'):
         parser.add_argument(name, type=Path)
-    parser.add_argument('--model', choices=('v1', 'v2'), default='v2')
+    parser.add_argument('--model', choices=('v1', 'v2', 'v3'), default='v2')
     args = parser.parse_args()
     screen(args.data, args.folds, args.out, args.model)

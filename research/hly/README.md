@@ -169,6 +169,8 @@ Earlier fits labelled the untraced photos where the drone model and the aerial Y
 
 It lost 5.6 points, with frame 464 falling from 74.7% to 41.2%. YOLO's false positives on drone photos became training targets. Automatic labelling, by agreement or by YOLO alone, has not beaten the eight traced photos. Hand-checked labels are the remaining route. [Results](yolo-label-validation.json)
 
+The user chose this model for the website in version 2.13 as **HLY v3** (`hly-v3.onnx`, [hly-v3.json](hly-v3.json)). On the six field-checked Tai Mei Tuk / Tai Po photos, its density was 0.57 points from the field estimate, against 0.67 for v1. Those photos were in its training set. `screen_v2.py --model v3` writes the v3 report used by Flight check.
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.
