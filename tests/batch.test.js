@@ -80,3 +80,18 @@ test('a detector that cannot load stops the batch; a bad photo does not', () => 
   assert.ok(!modelFailure('Could not decode image'));
   assert.ok(!modelFailure('This image is too large for a browser preview.'));
 });
+test('excluding a candidate without reviewing it leaves its training status unknown', () => {
+  const ring = [[0, 0], [12, 0], [12, 12], [0, 12], [0, 0]];
+  const image = { analyzed:true, name:'photo.jpg', meta:{width:4000, height:2250},
+    features:[{id:'A1', rings:[ring], excluded:true, reviewed:false}] };
+  const [label] = trainingLabels([image], 'Review').images;
+  assert.equal(label.complete, false);
+  assert.deepEqual(label.positives, []);
+  assert.deepEqual(label.excluded, []);
+  assert.equal(label.unreviewed[0].reviewed, false);
+  image.features[0].reviewed = true;
+  const [corrected] = trainingLabels([image], 'Review').images;
+  assert.equal(corrected.complete, true);
+  assert.equal(corrected.excluded[0].reviewed, true);
+  assert.deepEqual(corrected.unreviewed, []);
+});

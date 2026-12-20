@@ -1,8 +1,8 @@
 # Solar Lens HK roadmap
 
-20 December 2026 · follows the [v2.6 review](releases/v2.6.md)
+20 December 2026 · updated through the [v2.10 training audit](releases/v2.10.md)
 
-Solar Lens finds solar panels in Hong Kong aerial surveys and drone photos, measures them and compares dates. The v2.6 review found a working app with honest uncertainty handling. Four gaps remain. Drone work is one photo at a time. Reviewed outlines never flow back into training. The drone detector has seen one flight. Drone photos have no scale, so they report coverage instead of square metres. This plan closes those gaps in order of value and risk.
+Solar Lens finds and measures candidate panels in Hong Kong photos. Batch scanning and reviewed-label exports are available. The two-flight audit verifies what reached training. Remaining priorities include independently traced test images and calibrated drone measurements. Version 2.9 addressed empty survey scans and 2.10 updated model validation and training safeguards.
 
 ## Principles
 
@@ -29,7 +29,7 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 - Two more training configurations were scored under flips. Neither beat the traced-only setup, so HLY v2 stays. See the [v2.8 notes](releases/v2.8.md).
 - **Next for training:** review 4–6 frames from the 16 Nov flight in the app and export them as training labels. This creates an independent test set for village scenes and real labels for the next model.
 
-## Phase 2 · Measurement for drone photos (v2.9)
+## Phase 2 · Measurement for drone photos (planned)
 
 | Item | Approach | Risk |
 | --- | --- | --- |

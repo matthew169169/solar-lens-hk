@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const photos = process.argv[2];
 if (!photos) throw Error('Pass the HLY JPEG directory as the first argument.');
-const report = JSON.parse(fs.readFileSync('research/hly/results.json'));
+const scores = JSON.parse(fs.readFileSync('research/hly/v2-scores.json'));
 server.listen(0, '127.0.0.1', async () => {
   let browser;
   try {
@@ -26,6 +26,9 @@ server.listen(0, '127.0.0.1', async () => {
     await page.goto(base + '#flight');
     await page.waitForSelector('#flight-ai[d]');
     await checkWidth();
+    assert.equal(await page.inputValue('#flight-model'), 'validation');
+    assert.match(await page.innerText('#validation-scores'), /64.2%/);
+    assert.match(await page.innerText('#flight-context'), /held out/);
     await page.setInputFiles('#flight-file', photo(464));
     await page.getByText('Photo mismatch.', { exact:false }).waitFor();
     await page.click('[data-frame="464"]');
@@ -35,6 +38,10 @@ server.listen(0, '127.0.0.1', async () => {
     await page.uncheck('#ai-visible');
     await page.check('#ai-visible');
     await page.setViewportSize({width:375, height:850});
+    await page.click('#training-check summary');
+    assert.equal(await page.locator('#training-check tbody tr').count(), 8);
+    const [usage] = await Promise.all([page.waitForEvent('download'),page.click('#training-check a')]);
+    assert.equal(fs.readFileSync(await usage.path(),'utf8'), fs.readFileSync('research/hly/training-usage.csv', 'utf8'));
     await checkWidth();
     await page.click('[data-frame="510"]');
     assert.equal(await page.locator('#flight-photo').getAttribute('href'), null);
@@ -48,6 +55,20 @@ server.listen(0, '127.0.0.1', async () => {
     await page.selectOption('#screen-scope','fit');
     await page.selectOption('#screen-frame','501');
     await page.click('#screen-open');
+    assert.equal(await page.inputValue('#flight-model'), 'deployed');
+    await page.selectOption('#screen-flight', 'tmt');
+    assert.equal(await page.locator('.screen-plot span').count(), 68);
+    await page.selectOption('#screen-scope', 'other');
+    assert.equal(await page.locator('.screen-plot .skipped').count(), 22);
+    await page.selectOption('#screen-frame', '645');
+    assert.match(await page.innerText('#screen-value'), /Skipped · close-up/);
+    assert.doesNotMatch(await page.innerText('#screen-value'), /coverage|regions/);
+    await page.selectOption('#screen-scope', 'fit');
+    assert.equal(await page.locator('.screen-plot span').count(), 46);
+    assert.equal(await page.isVisible('#screen-open'), false);
+    await page.selectOption('#screen-flight', 'legacy');
+    await page.selectOption('#screen-frame', '501');
+    await page.click('#screen-open');
     assert.equal(await page.inputValue('#flight-model'), 'refit');
     await page.click('#flight-weather');
     await page.waitForSelector('#hk-date');
@@ -58,7 +79,7 @@ server.listen(0, '127.0.0.1', async () => {
     await page.click('#new-study');
     await page.fill('#new-study-name', 'Drone check');
     await page.click('#start-study');
-    for (const {frame, refit} of report.frames) {
+    for (const [frame, {deployed}] of Object.entries(scores)) {
       await page.locator('[data-upload="1"]').first().setInputFiles(photo(frame));
       await page.waitForFunction(n => {
         const text = s => document.querySelector(s).textContent;
@@ -70,9 +91,9 @@ server.listen(0, '127.0.0.1', async () => {
       assert.equal(await page.inputValue('[data-date="1"]'), '2026-11-12');
       const coverage = parseFloat(await page.locator('.metric-value').nth(1).innerText());
       const regions = await page.locator('[data-feature]').count();
-      console.log(frame, regions, coverage, refit.coverage);
+      console.log(frame, regions, coverage, deployed.coverage);
       // Browser canvas interpolation can shift small mask edges relative to OpenCV.
-      assert.ok(Math.abs(coverage - refit.coverage) < .5, 'Large coverage difference on ' + frame);
+      assert.ok(Math.abs(coverage - deployed.coverage) < .5, 'Large coverage difference on ' + frame);
       assert.ok(regions > 0);
     }
     await page.click('[data-tab="solar"]');

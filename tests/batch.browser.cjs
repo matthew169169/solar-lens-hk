@@ -39,6 +39,23 @@ server.listen(0,'127.0.0.1',async () => {
     await page.waitForSelector('#run-detection:enabled');
     assert.match(await page.innerText('#error'),/cancelled/);
     assert.ok(await page.locator('[data-feature]').count());
+    // Exercise the review export in a disposable browser context only.
+    await page.locator('[data-select-area]').first().check();
+    await page.selectOption('#bulk-action', 'reviewed');
+    await page.click('#apply-bulk');
+    await page.locator('[data-select-area]').nth(1).check();
+    await page.selectOption('#bulk-action', 'exclude');
+    await page.click('#apply-bulk');
+    await page.click('#export-open');
+    const [review] = await Promise.all([page.waitForEvent('download'),page.click('#export-labels')]);
+    const exported = JSON.parse(fs.readFileSync(await review.path())).images.find(im=>im.name==='DJI_0464.JPG');
+    assert.equal(exported.complete, false);
+    assert.equal(exported.positives.length, 1);
+    assert.equal(exported.excluded.length, 0);
+    assert.ok(exported.unreviewed.length > 0);
+    assert.match(exported.sample_fingerprint, /^[0-9a-f]{64}$/);
+    if (process.env.TEST_LABEL_EXPORT) await review.saveAs(process.env.TEST_LABEL_EXPORT);
+    await page.keyboard.press('Escape');
     await page.click('[data-tab="method"]');
     await page.click('#live-sample');
     await page.waitForFunction(()=>document.querySelector('#scan-details-content').textContent.includes('finloop') &&

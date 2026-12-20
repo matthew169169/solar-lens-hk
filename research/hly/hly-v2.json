@@ -1,6 +1,13 @@
 {
  "sha256": "bc8d10f3bd151c990fd96107e825ba85a8437ff474581d100832740fb2947c9e",
  "bytes": 289352,
+ "teacher": "hly-v1.onnx",
+ "aerial": "solar.onnx",
+ "steps": 1200,
+ "seed": 121126,
+ "share": 0.25,
+ "band": 3,
+ "aerial_positive": 0.35,
  "pseudo_coverage": {
   "0585": 4.95,
   "0586": 4.474,

@@ -1,0 +1,9 @@
+{
+  "steps": 1200,
+  "share": 0.25,
+  "band": 3,
+  "seed": 121126,
+  "original": "bc8d10f3bd151c990fd96107e825ba85a8437ff474581d100832740fb2947c9e",
+  "replay": "bc8d10f3bd151c990fd96107e825ba85a8437ff474581d100832740fb2947c9e",
+  "candidate": "7d622b53da010bc8d56842deb2c662d97f699c72ec9b425123745387f2946349"
+}

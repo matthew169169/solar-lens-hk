@@ -54,17 +54,17 @@ export function batchCsv(rows) {
 // Reviewed outlines in original-photo pixels, for model training. Excluded areas
 // are reviewed false positives. Unreviewed candidates are unknown, never negatives.
 export function trainingLabels(images, title, createdAt = new Date().toISOString()) {
-  const outline = feature => ({ id: feature.id, rings: feature.rings, method: feature.method || null, pixels: +polygonArea(feature.rings).toFixed(1) });
+  const outline = feature => ({ id: feature.id, reviewed: feature.reviewed === true, rings: feature.rings, method: feature.method || null, pixels: +polygonArea(feature.rings).toFixed(1) });
   const photos = images.map((image, index) => {
     if (!image?.analyzed) return null;
     const included = image.features.filter(f => !f.excluded);
     return { period: index ? 'newer' : 'older', name: image.name, date: image.date || null, width: image.meta.width, height: image.meta.height,
       size_bytes: image.sizeBytes ?? null, sample_fingerprint: image.sampleFingerprint ?? null, model: image.run?.model ?? null,
-      threshold: image.run?.confidenceThreshold ?? null, complete: image.features.length > 0 && image.features.every(f => f.reviewed),
-      positives: included.filter(f => f.reviewed).map(outline), excluded: image.features.filter(f => f.excluded).map(outline),
-      unreviewed: included.filter(f => !f.reviewed).map(outline) };
+      threshold: image.run?.confidenceThreshold ?? null, complete: image.features.length > 0 && image.features.every(f => f.reviewed === true),
+      positives: included.filter(f => f.reviewed === true).map(outline), excluded: image.features.filter(f => f.excluded && f.reviewed === true).map(outline),
+      unreviewed: image.features.filter(f => f.reviewed !== true).map(outline) };
   }).filter(Boolean);
   return { kind: 'solar-lens-training-labels', version: 1, created_at: createdAt, study: title, coordinates: 'original photo pixels, origin top-left',
-    note: 'Positives are reviewed, included solar areas. Excluded outlines are reviewed false positives. Unreviewed candidates are unknown and must not be used as negatives. An empty model result is unverified. Complete means every proposed outline has been reviewed.',
+    note: 'Positives are reviewed, included solar areas. Excluded outlines are reviewed false positives. Unreviewed candidates are unknown and must not be used as negatives. An empty model result is unverified. Complete means every proposed outline has been reviewed. Pixels outside reviewed outlines remain unknown.',
     images: photos };
 }

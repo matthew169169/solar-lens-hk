@@ -115,6 +115,36 @@ From v2.8 the app averages four flipped views per drone tile, and held-out frame
 
 None passed, so `hly-v2` remains the app model. The two widest, densest frames (542 and 577) lose recall whenever the flight is added. Independent traced or reviewed frames from the 16 November flight are needed to judge it on similar villages. Run the second round with `--teacher-run <run B folder>` and looser labels with `--aerial-positive .2`.
 
+## Replaying HLY v2 and testing all 160 eligible images
+
+The [frame ledger](training-usage.csv) lists **every** local drone JPEG. The two crop columns count samples with nonzero supervision after augmentation and pooling. The replay regenerated the deployed ONNX file byte for byte. Its 54 source photos each contributed at least one crop. The expanded fit used all 160 eligible images. See [fit settings and checksums](fit.json), [validation](expanded-validation.json) and the [release report](../../docs/releases/v2.10.md).
+
+The [v2 screen](v2-screen.csv) measures the deployed model using four views per tile. Blank results indicate skipped photos. The [v2 scores](v2-scores.json) and [outlines](v2-overlays.json) separate predictions from a held-out fold model (`validation`) from predictions on a training image by the shipping weights (`deployed`). The original `flight.csv`, `overlays.json` and `results.json` describe v1. Diagnostic masks use OpenCV area resizing, a 0.50 cutoff and a 100-pixel minimum. Browser canvas resampling and vector contours can change edges, counts and coverage.
+
+### Local reproduction
+
+Use the pinned environment below. Keep the output directory outside the repository. The commands expect the two original JPEG folders under `../flight-data`. The full audit also needs the saved four pairs of fold weights from run B. Generate them with the first training command if necessary. Validation checks the fold models against their saved four-view scores before using them.
+
+```sh
+python -m unittest discover -s research/hly
+python research/hly/verify_originals.py '../HK Aerial Photo' ../flight-data/aerial
+python research/hly/train_pseudo.py ../flight-data ../training-work/run-b --share .25 --band 3
+python research/hly/audit_training.py ../flight-data ../training-work/expanded --folds ../training-work/run-b
+python research/hly/screen_v2.py ../flight-data ../training-work/run-b ../training-work/expanded
+python research/hly/check_candidate.py ../flight-data ../training-work/expanded
+```
+
+`inventory.json` stores one digest per flight. In filename order each entry contributes its UTF-8 filename, a zero byte and the binary SHA-256 of the original. The audit checks these digests, duplicate content, capture dates, dimensions, trace identities and view eligibility. Cached masks are tied to the original file and aerial model digests. Use a fresh output directory after changing the aerial decoder. Use `--stage prepare` to validate originals and compute the reusable masks without training. `--stage fit` replays v2 and fits the expanded model. `--stage validate` requires `--folds`.
+
+Every fold has two held-out HLY traces. Its own six-trace teacher generates new labels for the remaining eligible photos. All eight traced photos are excluded from pseudo-labelling. Untraced HLY shots within ten file numbers of either held-out frame are also excluded. The file-number buffer reduces adjacent-view overlap. Other views may still repeat roofs. This test cannot measure performance at an independent site.
+
+### Importing reviewed data
+
+Use **Export results → Training labels** with the original 16∶9 drone photos. A confirmed positive must be reviewed and included. A confirmed false positive must be reviewed and excluded. Every other pixel has zero weight, including pixels outside all reviewed areas. The `complete` flag describes proposal review only. This rule applies to app exports. The historical eight trace masks retain their original background convention so that training remains reproducible.
+
+The importer checks sampled fingerprint, byte length, dimensions, polygon validity and review state. It rejects duplicates, ambiguous legacy exclusions, empty reviews and conflicting labels. Export older partial reviews again if they have excluded outlines without a review flag. Reviewed images supersede corresponding pseudo-labelled copies. A repeated traced image cannot join a validation fold under a new filename. Never use the browser test export as real supervision.
+
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.

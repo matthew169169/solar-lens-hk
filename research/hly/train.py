@@ -20,16 +20,27 @@ HOLDOUT = {'501', '510'}
 
 def read_frames(path):
     result = {}
+    reference = json.loads((HERE / 'overlays.json').read_text())
+    if set(reference) != set(LABELS['frames']):
+        raise ValueError('Traces and source identity records disagree')
     for key, row in LABELS['frames'].items():
-        bgr = cv2.imread(str(path / f'DJI_{int(key):04d}.JPG'))
+        source = path / f'DJI_{int(key):04d}.JPG'
+        with source.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != reference[key]['sha256']:
+                raise ValueError(f'Source photo does not match trace {key}')
+        bgr = cv2.imread(str(source))
         if bgr is None or bgr.shape[:2] != (2250, 4000):
             raise ValueError(f'Expected original 4000 × 2250 DJI frame {key}')
         rgb = cv2.resize(bgr[:, :, ::-1], (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
         mask = np.zeros((HEIGHT, WIDTH), np.uint8)
         for outline in row['polygons']:
             xy = np.array(outline).reshape(-1, 2)
+            if (len(xy) < 3 or not np.isfinite(xy).all() or np.any(xy < 0) or np.any(xy > LABELS['canvas'])):
+                raise ValueError(f'Invalid training polygon on {key}')
             xy = np.rint(xy * [WIDTH, HEIGHT] / LABELS['canvas']).astype(np.int32)
             cv2.fillPoly(mask, [xy], 1)
+        if not mask.any():
+            raise ValueError(f'Missing positive trace on {key}')
         result[key] = rgb, mask, np.argwhere(mask)
     return result
 
