@@ -1,0 +1,299 @@
+{
+ "method": "metres per pixel = (height above take-off + take-off height above the scene) x 34.61 / (f35 x image width); DJI FC3682, f35 = 24 mm, 4,000 px wide",
+ "k_m_per_px_per_m": 0.00036052,
+ "climb_sequences": {
+  "note": "Consecutive photos of a vertical climb over one spot. Scale ratio s (ORB matches, RANSAC similarity) gives the take-off height above the matched scene C = (s x r_b - r_a) / (1 - s), independent of the camera model.",
+  "pairs": [
+   {
+    "a": "0464",
+    "b": "0465",
+    "ra": -1.9,
+    "rb": 19.9,
+    "scale": 0.7557,
+    "inliers": 668,
+    "C": 69.3262
+   },
+   {
+    "a": "0465",
+    "b": "0466",
+    "ra": 19.9,
+    "rb": 40.7,
+    "scale": 0.8211,
+    "inliers": 1546,
+    "C": 75.5683
+   },
+   {
+    "a": "0466",
+    "b": "0467",
+    "ra": 40.7,
+    "rb": 61.2,
+    "scale": 0.8479,
+    "inliers": 1929,
+    "C": 73.6038
+   },
+   {
+    "a": "0467",
+    "b": "0468",
+    "ra": 61.2,
+    "rb": 80.5,
+    "scale": 0.8718,
+    "inliers": 2327,
+    "C": 70.0348
+   },
+   {
+    "a": "0468",
+    "b": "0469",
+    "ra": 80.5,
+    "rb": 100.7,
+    "scale": 0.8817,
+    "inliers": 2076,
+    "C": 70.063
+   },
+   {
+    "a": "0528",
+    "b": "0529",
+    "ra": -50.1,
+    "rb": -30.4,
+    "scale": 0.6519,
+    "inliers": 378,
+    "C": 86.9965
+   },
+   {
+    "a": "0529",
+    "b": "0530",
+    "ra": -30.4,
+    "rb": -10.0,
+    "scale": 0.7339,
+    "inliers": 911,
+    "C": 86.6676
+   },
+   {
+    "a": "0530",
+    "b": "0531",
+    "ra": -10.0,
+    "rb": 10.2,
+    "scale": 0.7893,
+    "inliers": 1397,
+    "C": 85.6723
+   },
+   {
+    "a": "0531",
+    "b": "0532",
+    "ra": 10.2,
+    "rb": 31.0,
+    "scale": 0.8221,
+    "inliers": 2040,
+    "C": 85.9467
+   },
+   {
+    "a": "0532",
+    "b": "0533",
+    "ra": 31.0,
+    "rb": 52.2,
+    "scale": 0.843,
+    "inliers": 2444,
+    "C": 82.8279
+   },
+   {
+    "a": "0533",
+    "b": "0534",
+    "ra": 52.2,
+    "rb": 81.1,
+    "scale": 0.8242,
+    "inliers": 2598,
+    "C": 83.2486
+   },
+   {
+    "a": "0534",
+    "b": "0535",
+    "ra": 81.1,
+    "rb": 99.6,
+    "scale": 0.8982,
+    "inliers": 2946,
+    "C": 82.2157
+   },
+   {
+    "a": "0535",
+    "b": "0536",
+    "ra": 99.6,
+    "rb": 120.5,
+    "scale": 0.8945,
+    "inliers": 3017,
+    "C": 77.6215
+   },
+   {
+    "a": "0536",
+    "b": "0537",
+    "ra": 120.5,
+    "rb": 142.2,
+    "scale": 0.903,
+    "inliers": 3174,
+    "C": 81.6166
+   },
+   {
+    "a": "0537",
+    "b": "0538",
+    "ra": 142.2,
+    "rb": 162.3,
+    "scale": 0.9164,
+    "inliers": 3344,
+    "C": 78.1275
+   },
+   {
+    "a": "0538",
+    "b": "0539",
+    "ra": 162.3,
+    "rb": 182.4,
+    "scale": 0.9226,
+    "inliers": 3508,
+    "C": 77.3851
+   },
+   {
+    "a": "0539",
+    "b": "0541",
+    "ra": 182.4,
+    "rb": 204.4,
+    "scale": 0.9224,
+    "inliers": 3232,
+    "C": 79.0047
+   }
+  ]
+ },
+ "tennis_courts": {
+  "note": "Doubles court 23.77 m long, read from 2x crops of the full-resolution photos at about 204 m above take-off.",
+  "rows": [
+   {
+    "frame": "0553",
+    "relative_altitude_m": 204.5,
+    "long_side_px": [
+     232.9,
+     233.2
+    ],
+    "m_per_px": 0.102
+   },
+   {
+    "frame": "0554",
+    "relative_altitude_m": 203.5,
+    "long_side_px": [
+     236.7,
+     239.0
+    ],
+    "m_per_px": 0.1
+   }
+  ],
+  "implied_takeoff_above_ground_m": [
+   78.4,
+   73.9
+  ]
+ },
+ "orthophoto_registration": {
+  "note": "SIFT matches between each drone photo and the 2026 survey orthophoto (0.10 m per pixel, HK 1980 grid), filtered by voting on keypoint scale ratio and rotation, then RANSAC similarity. Rows with fewer than 10 inliers are unusable. Drone positions are not recorded here.",
+  "rows": [
+   {
+    "flight": "HLY",
+    "frame": "0501",
+    "relative_altitude_m": 61.4,
+    "inliers": 4,
+    "m_per_px": 0.43121,
+    "height_above_scene_m": 1196.1,
+    "takeoff_above_scene_m": 1134.7,
+    "usable": false
+   },
+   {
+    "flight": "HLY",
+    "frame": "0542",
+    "relative_altitude_m": 203.6,
+    "inliers": 16,
+    "m_per_px": 0.09822,
+    "height_above_scene_m": 272.4,
+    "takeoff_above_scene_m": 68.8,
+    "usable": true
+   },
+   {
+    "flight": "HLY",
+    "frame": "0577",
+    "relative_altitude_m": 204.4,
+    "inliers": 31,
+    "m_per_px": 0.09966,
+    "height_above_scene_m": 276.4,
+    "takeoff_above_scene_m": 72.0,
+    "usable": true
+   },
+   {
+    "flight": "HLY",
+    "frame": "0469",
+    "relative_altitude_m": 100.7,
+    "inliers": 12,
+    "m_per_px": 0.0619,
+    "height_above_scene_m": 171.7,
+    "takeoff_above_scene_m": 71.0,
+    "usable": true
+   },
+   {
+    "flight": "HLY",
+    "frame": "0533",
+    "relative_altitude_m": 52.2,
+    "inliers": 3,
+    "m_per_px": 0.52308,
+    "height_above_scene_m": 1450.9,
+    "takeoff_above_scene_m": 1398.7,
+    "usable": false
+   },
+   {
+    "flight": "TMT",
+    "frame": "0588",
+    "relative_altitude_m": 204.2,
+    "inliers": 12,
+    "m_per_px": 0.06824,
+    "height_above_scene_m": 189.3,
+    "takeoff_above_scene_m": -14.9,
+    "usable": true
+   },
+   {
+    "flight": "TMT",
+    "frame": "0590",
+    "relative_altitude_m": 202.9,
+    "inliers": 18,
+    "m_per_px": 0.06578,
+    "height_above_scene_m": 182.5,
+    "takeoff_above_scene_m": -20.4,
+    "usable": true
+   },
+   {
+    "flight": "TMT",
+    "frame": "0591",
+    "relative_altitude_m": 203.5,
+    "inliers": 47,
+    "m_per_px": 0.06681,
+    "height_above_scene_m": 185.3,
+    "takeoff_above_scene_m": -18.2,
+    "usable": true
+   },
+   {
+    "flight": "TMT",
+    "frame": "0618",
+    "relative_altitude_m": 199.4,
+    "inliers": 18,
+    "m_per_px": 0.05751,
+    "height_above_scene_m": 159.5,
+    "takeoff_above_scene_m": -39.9,
+    "usable": true
+   },
+   {
+    "flight": "TMT",
+    "frame": "0644",
+    "relative_altitude_m": 199.9,
+    "inliers": 12,
+    "m_per_px": 0.05924,
+    "height_above_scene_m": 164.3,
+    "takeoff_above_scene_m": -35.6,
+    "usable": true
+   }
+  ]
+ },
+ "summary": {
+  "Hong Lok Yuen 12 Nov": "take-off about +70 to +85 m above the scene (climbs 72 and 78-87 m, courts about 79-81 m, orthophoto 69-72 m)",
+  "Tai Mei Tuk 16 Nov (0585-0611)": "take-off about -15 to -20 m (orthophoto 0588, 0590, 0591)",
+  "Tai Po 16 Nov (0618 on)": "take-off about -35 to -40 m (orthophoto 0618, 0644)"
+ }
+}

@@ -14,6 +14,7 @@ import { summary, cachedGeojson } from './measurement-cache.js';
 import clipping from 'polygon-clipping';
 import { planScan, commitScan, previewDimensions, scanWorkload, comparisonQuality } from './scan-plan.js';
 import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
+import { applyDroneScale, droneGsd, heightAboveRoofs, takeoffFromArea, checkTakeoff, lastTakeoff, rememberTakeoff } from './drone-scale.js';
 import { detect, cancelDetection, MIN_REGION_M2 } from './detector.js';
 import { measure, centroid, polygonArea, geojson, compareCoverage, csvCell, pixelAreaM2, location } from './geometry.js';
 import { trainingLabels } from './batch-data.js';
@@ -84,6 +85,8 @@ function updateHistory() {
   $('#redo').title=history.future.length?`Redo ${history.future.at(-1).label}`:'Nothing to redo';
 }
 function afterEdit(){state.areaSelection.clear();syncInputs();render();save();}
+const signed=n=>(n>0?'+':n<0?'−':'')+number(Math.abs(n),1);
+function droneScaleText(meta){const d=meta?.drone;if(!d)return '';if(!d.scaled)return d.oblique?'Looks oblique, so no drone scale':'Set the take-off height in Scale & location to measure area';return `Approximate drone scale ${number(Math.sqrt(pixelAreaM2(meta)),3)} m/pixel · ${number(heightAboveRoofs(d,d.takeoff),0)} m above the roofs (take-off ${signed(d.takeoff)} m)`;}
 function editImage(label,image,changes){
   if(state.busy)return;
   const before=Object.fromEntries(Object.keys(changes).map(key=>[key,image[key]]));
@@ -230,7 +233,8 @@ function renderMetrics() {
     $('#results-for').textContent += ' · No regions detected · panel count unknown';
   } else if (now) {
     const coverageText = unscaled ? 'Image scale unknown' : (now.coverage > 0 && now.coverage < 0.005 ? '<0.01' : number(now.coverage, 2)) + '% of image pixels included';
-    const guidance = unscaled ? ' · Area needs a calibrated orthophoto' : '';
+    const drone = current.meta.drone && (unscaled || current.meta.georefSource === 'approximate drone scale') ? droneScaleText(current.meta) : '';
+    const guidance = drone ? ' · ' + drone : unscaled ? ' · Area needs a calibrated orthophoto' : '';
     $('#results-for').textContent += ' · ' + coverageText + guidance;
   }
   if (run && detectorLabel) {
@@ -254,7 +258,7 @@ function renderImages() {
     const date = im?.date || '';
     return `<article class="image-card ${state.active===index?'scan-selected':''}" data-drop="${index}"><div class="image-heading"><span class="period-badge ${index ? 'newer' : ''}">${im && state.images.filter(Boolean).length===1 ? 'CURRENT' : index ? 'NEWER' : 'OLDER'}</span><input aria-label="${index ? 'Newer' : 'Older'} photo date" class="date-input" data-date="${index}" value="${esc(date)}" placeholder="Photo date / year" /><label class="replace-button" title="${im ? 'Replace photograph' : 'Upload photograph'}">${icon('upload')} ${im ? 'Replace' : 'Upload'}<input type="file" data-upload="${index}" accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" hidden ${state.busy ? 'disabled' : ''} /></label>${im ? `<button class="remove-image" data-remove="${index}" aria-label="Remove ${index ? 'newer' : 'older'} photograph">${icon('close')}</button>` : ''}</div>
     <div class="image-stage ${state.tool === 'draw' && state.active === index ? 'drawing' : ''}" data-stage="${index}">${im ? `<svg data-svg="${index}" viewBox="${viewBox(index).join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${index ? 'Newer' : 'Older'} aerial photograph with solar area outlines"><image href="${esc(im.preview)}" width="${im.meta.width}" height="${im.meta.height}"/><g data-detail="${index}"></g><g class="outlines" style="display:${state.overlay ? 'block' : 'none'}">${im.features.map(f => `<path data-feature="${esc(f.id)}" data-image="${index}" d="${drawPath(f.rings)}" class="solar-outline ${f.excluded ? 'excluded' : ''} ${f.reviewed ? 'reviewed' : ''} ${state.selected === f.id && state.active === index ? 'selected' : ''}" vector-effect="non-scaling-stroke"><title>${esc(f.id)}${f.excluded ? ' · excluded' : ''}</title></path>`).join('')}</g><polyline data-draft="${index}" fill="#e5b76533" stroke="#f2c67b" stroke-width="2" vector-effect="non-scaling-stroke" /></svg><span class="image-filename">${esc(im.name)}</span><div class="zoom-tools"><button data-zoom="${index},.65" aria-label="Zoom in ${index ? 'newer' : 'older'} photo">+</button><button data-zoom="${index},1.5" aria-label="Zoom out ${index ? 'newer' : 'older'} photo">−</button></div>` : `<label class="upload-zone">${icon('upload')}<strong>Add ${index ? 'newer' : 'older'} photograph</strong><span>GeoTIFF, JPG, PNG or WebP</span><small>Full-resolution files stay on your device</small><input type="file" data-upload="${index}" accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" hidden /></label>`}</div>
-    ${state.loading[index] !== false ? `<div class="image-loading"><span class="spinner"></span><span data-loading="${index}">Reading photo · ${Math.round(state.loading[index]*100)}%</span></div>` : ''}<div class="image-footer">${im ? `<button class="scan-photo" data-select-photo="${index}" aria-pressed="${state.active===index}">${state.active===index?'Current scan photo':'Select for scan'}</button>` : ''}<span>${im ? `${number(im.meta.width)} × ${number(im.meta.height)} px` : 'GeoTIFF preserves scale & coordinates'}</span>${im ? `<button class="geo-status ${im.meta.affine && im.meta.crs ? 'valid' : 'missing'}" data-georef="${index}">${icon('pin')}${im.meta.affine && im.meta.crs ? esc(im.meta.georefSource || im.meta.crs) : pixelAreaM2(im.meta) ? 'Scale set · add location' : 'Set scale & location'}</button>` : '<span>Local processing</span>'}</div></article>`;
+    ${state.loading[index] !== false ? `<div class="image-loading"><span class="spinner"></span><span data-loading="${index}">Reading photo · ${Math.round(state.loading[index]*100)}%</span></div>` : ''}<div class="image-footer">${im ? `<button class="scan-photo" data-select-photo="${index}" aria-pressed="${state.active===index}">${state.active===index?'Current scan photo':'Select for scan'}</button>` : ''}<span>${im ? `${number(im.meta.width)} × ${number(im.meta.height)} px` : 'GeoTIFF preserves scale & coordinates'}</span>${im ? `<button class="geo-status ${im.meta.affine && im.meta.crs ? 'valid' : 'missing'}" data-georef="${index}">${icon('pin')}${im.meta.affine && im.meta.crs ? esc(im.meta.georefSource || im.meta.crs) : im.meta.georefSource === 'approximate drone scale' ? 'Approx. drone scale · adjust' : pixelAreaM2(im.meta) ? 'Scale set · add location' : im.meta.drone ? 'Set drone take-off height' : 'Set scale & location'}</button>` : '<span>Local processing</span>'}</div></article>`;
   }).join('');
   bindImages();
 }
@@ -364,7 +368,7 @@ async function loadUpload(file,index,reattachOnly=false) {
   if(state.sampleLoading)return toast('Wait for the sample photos to load.');
   let loadedImage=null;workspaceEpoch++;studyVersion++; const token=++uploadVersions[index]; state.loading[index]=0; error('');renderImages();
   try {
-    const im=await openImage(file,{onProgress:p=>{if(token===uploadVersions[index]){state.loading[index]=p;const label=$(`[data-loading="${index}"]`);if(label)label.textContent=`Reading photo · ${Math.round(p*100)}%`;}}});
+    const im=await openImage(file,{takeoff:lastTakeoff(),onProgress:p=>{if(token===uploadVersions[index]){state.loading[index]=p;const label=$(`[data-loading="${index}"]`);if(label)label.textContent=`Reading photo · ${Math.round(p*100)}%`;}}});
     if(token!==uploadVersions[index]){releaseImage(im);return;}
     const existing=state.images[index];
     const reattach=isOriginalReattachment(existing,im);
@@ -448,7 +452,9 @@ function openGeoref(index) {
   if (state.busy) return;
   geoIndex = index; const m = state.images[index].meta, a = m.affine;
   const anchor=location(m,[0,0]);
-  $('#geo-crs').value = ['EPSG:2326','EPSG:3857'].includes(m.crs) ? m.crs : anchor ? 'WGS84' : 'scale'; syncGeoFields(); $('#geo-east').value = a?.[2] ?? ''; $('#geo-north').value = a?.[5] ?? ''; $('#geo-lat').value=anchor?.[1]??'';$('#geo-lon').value=anchor?.[0]??''; $('#geo-gsd').value = pixelAreaM2(m) ? Math.sqrt(pixelAreaM2(m)) : '';
+  $('#geo-crs').querySelector('[value="drone"]').hidden = !m.drone;
+  $('#geo-crs').value = ['EPSG:2326','EPSG:3857'].includes(m.crs) ? m.crs : anchor ? 'WGS84' : m.drone && (m.georefSource === 'approximate drone scale' || !pixelAreaM2(m)) ? 'drone' : 'scale';
+  if (m.drone) fillDroneFields(index); syncGeoFields(); $('#geo-east').value = a?.[2] ?? ''; $('#geo-north').value = a?.[5] ?? ''; $('#geo-lat').value=anchor?.[1]??'';$('#geo-lon').value=anchor?.[0]??''; $('#geo-gsd').value = pixelAreaM2(m) ? Math.sqrt(pixelAreaM2(m)) : '';
   $('#georef-dialog').showModal();
 }
 let mapVersion=0;
@@ -557,7 +563,7 @@ async function loadBatch() {
   }
 }
 // Open one batch photo as a trial study. Scanned results are applied without rescanning.
-async function openBatchPhoto(file, result) {
+async function openBatchPhoto(file, result, options = {}) {
   if (state.busy || state.initializing || state.libraryBusy || state.loading.some(v => v !== false)) return toast('Finish the current operation first.');
   workspaceEpoch++; studyVersion++; releaseWorkspace(); resetReviewFilters(); autoScans.clear();
   const token = ++uploadVersions[1]; uploadVersions[0]++;
@@ -566,7 +572,7 @@ async function openBatchPhoto(file, result) {
   $('#site-select').value = ''; syncInputs(); setTab('overview');
   state.loading[1] = 0; render();
   try {
-    const im = await openImage(file, { onProgress: p => { if (token === uploadVersions[1]) { state.loading[1] = p; const label = $('[data-loading="1"]'); if (label) label.textContent = `Reading photo · ${Math.round(p * 100)}%`; } } });
+    const im = await openImage(file, { takeoff: options.takeoff ?? lastTakeoff(), onProgress: p => { if (token === uploadVersions[1]) { state.loading[1] = p; const label = $('[data-loading="1"]'); if (label) label.textContent = `Reading photo · ${Math.round(p * 100)}%`; } } });
     if (token !== uploadVersions[1]) { releaseImage(im); return; }
     if (result) Object.assign(im, { features: result.features, run: result.run, analyzed: true });
     state.images[1] = im;
@@ -615,9 +621,43 @@ document.addEventListener('keydown',e=>{
 });
 $('#confirm-area').onclick = () => { const f = selectedFeature(); if (!f||state.busy) return; const raw = $('#verified-count').value; const count = raw === '' ? null : Number(raw); if (count != null && (!Number.isSafeInteger(count) || count < 0)) return toast('Enter a whole-number panel count of zero or more.'); const tilt=$('#area-tilt').value, module=$('#area-module').value; if(tilt!==''&&(!Number.isFinite(Number(tilt))||Number(tilt)<0||Number(tilt)>80))return toast('Tilt must be between 0 and 80 degrees.'); if(module!==''&&(!Number.isFinite(Number(module))||Number(module)<.1||Number(module)>20))return toast('Module area must be between 0.1 and 20 m².'); const changes={tilt:tilt===''?null:Number(tilt),moduleArea:module===''?null:Number(module),note:$('#area-note').value.slice(0,1000),count,reviewed:true};$('#review-dialog').close();editImage('review area',state.images[state.active],{features:changeFeatures(state.images[state.active],[f.id],changes)}); };
 $('#exclude-area').onclick=()=>{const f=selectedFeature();if(!f||state.busy)return;$('#review-dialog').close();const im=state.images[state.active];editImage(f.excluded?'restore area':'exclude area',im,{features:changeFeatures(im,[f.id],{excluded:!f.excluded})});};
-function syncGeoFields(){const mode=$('#geo-crs').value;$('#grid-fields').hidden=mode==='scale'||mode==='WGS84';$('#latlon-fields').hidden=mode!=='WGS84';}
+function saveDroneScale(){
+  try{
+    const takeoff=checkTakeoff($('#drone-takeoff').value);
+    const targets=[state.images[geoIndex],...($('#drone-both').checked&&otherDrone()?[otherDrone()]:[])];
+    const before=targets.map(im=>im.meta),after=targets.map(im=>applyDroneScale(im.meta,takeoff));
+    if(!after.some(m=>m.drone.scaled))throw new Error('Height above the roofs must be at least 5 m. Check the take-off height.');
+    targets.forEach((im,i)=>im.meta=after[i]);
+    history.add({label:'drone scale',undo:()=>targets.forEach((im,i)=>im.meta=before[i]),redo:()=>targets.forEach((im,i)=>im.meta=after[i])});
+    rememberTakeoff(takeoff);$('#georef-dialog').close();afterEdit();
+    toast(`Drone scale set: take-off ${signed(takeoff)} m. Areas are approximate.`);
+  }catch(e){toast(e.message);}
+}
+function syncGeoFields(){const mode=$('#geo-crs').value;$('#grid-fields').hidden=mode==='scale'||mode==='WGS84'||mode==='drone';$('#latlon-fields').hidden=mode!=='WGS84';$('#drone-fields').hidden=mode!=='drone';$('#geo-gsd-label').hidden=mode==='drone';
+  $('#geo-help').textContent=mode==='drone'?'Approximate: assumes a straight-down photo of roofs at one height. Check one area of known size before relying on totals.':'Do not guess a scale or a map anchor. Oblique photos need orthorectification before measurement.';}
+function otherDrone(){const other=state.images[1-geoIndex];return other?.meta.drone?other:null;}
+function fillDroneFields(index){
+  const im=state.images[index],d=im.meta.drone;
+  $('#drone-info').textContent=`${[d.make,d.model].filter(Boolean).join(' ')||'Drone camera'} · ${number(d.focal35,0)} mm equivalent lens · ${number(im.meta.width)} px wide · ${signed(d.relativeAltitude)} m above the take-off point${d.oblique?' · this photo looks oblique, so check it is straight down':''}`;
+  $('#drone-takeoff').value=d.takeoff??0;
+  const rows=im.features.filter(f=>!f.excluded).map(f=>({f,px:polygonArea(f.rings)})).filter(r=>r.px>0).sort((a,b)=>b.px-a.px).slice(0,300);
+  $('#drone-ref').innerHTML=rows.length?rows.map(r=>`<option value="${esc(r.f.id)}">${esc(r.f.id)} · ${number(r.px,0)} px${Number.isInteger(r.f.count)?` · ${r.f.count} panels`:''}</option>`).join(''):'<option value="">No outlined areas yet</option>';
+  $('#drone-ref').disabled=$('#drone-fit').disabled=!rows.length;
+  $('#drone-both-label').hidden=!otherDrone();
+  updateDroneResult();
+}
+function updateDroneResult(){
+  const im=state.images[geoIndex];if(!im?.meta.drone)return;
+  let text;try{const t=checkTakeoff($('#drone-takeoff').value);const gsd=droneGsd(im.meta.drone,im.meta.width,t);
+    text=gsd==null?`Height above the roofs would be ${number(heightAboveRoofs(im.meta.drone,t),1)} m, too low to measure. Check the take-off height.`
+      :`≈ ${number(gsd,3)} m per pixel · ${number(heightAboveRoofs(im.meta.drone,t),0)} m above the roofs · photo covers ≈ ${number(gsd*gsd*im.meta.width*im.meta.height,0)} m²`;}catch(e){text=e.message;}
+  $('#drone-result').textContent=text;
+}
+$('#drone-takeoff').oninput=updateDroneResult;
+$('#drone-fit').onclick=()=>{const im=state.images[geoIndex];const f=im.features.find(x=>x.id===$('#drone-ref').value);
+  try{$('#drone-takeoff').value=takeoffFromArea(im.meta.drone,im.meta.width,f?polygonArea(f.rings):0,Number($('#drone-ref-area').value));updateDroneResult();}catch(e){toast(e.message);}};
 $('#geo-crs').onchange=syncGeoFields;
-$('#geo-save').onclick=()=>{if(state.busy)return;try{const meta=calibrate(state.images[geoIndex].meta,{mode:$('#geo-crs').value,gsd:$('#geo-gsd').value,east:$('#geo-east').value,north:$('#geo-north').value,lat:$('#geo-lat').value,lon:$('#geo-lon').value});$('#georef-dialog').close();editImage('calibration',state.images[geoIndex],{meta});}catch(e){toast(e.message);}};
+$('#geo-save').onclick=()=>{if(state.busy)return;if($('#geo-crs').value==='drone')return saveDroneScale();try{const meta=calibrate(state.images[geoIndex].meta,{mode:$('#geo-crs').value,gsd:$('#geo-gsd').value,east:$('#geo-east').value,north:$('#geo-north').value,lat:$('#geo-lat').value,lon:$('#geo-lon').value});$('#georef-dialog').close();editImage('calibration',state.images[geoIndex],{meta});}catch(e){toast(e.message);}};
 
 
 function editSettings(changes){if(state.busy)return;const before=state.settings;try{const after=normalizeSettings(changes,before);state.settings=after;history.add({label:'measurement settings',undo:()=>state.settings=before,redo:()=>state.settings=after});afterEdit();}catch(e){syncInputs();toast(e.message);}}

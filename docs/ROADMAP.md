@@ -29,12 +29,12 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 - Two more training configurations were scored under flips. Neither beat the traced-only setup. In v2.11 the app returned to HLY v1, after the field check on the 16 Nov flight also favoured it. See the [v2.8 notes](releases/v2.8.md).
 - **Next for training:** review 4–6 frames from the 16 Nov flight in the app and export them as training labels. This creates an independent test set for village scenes and real labels for the next model.
 
-## Phase 2 · Measurement for drone photos (planned)
+## Phase 2 · Measurement for drone photos (scale shipped in v2.15)
 
 | Item | Approach | Risk |
 | --- | --- | --- |
-| Approximate drone scale (opt-in) | Read DJI XMP `RelativeAltitude`, `GimbalPitchDegree` and the camera model. For nadir frames, ground spacing = sensor width × altitude ÷ (focal length × image width). Label it "approximate · from flight altitude" and show a ± range for roof height | Take-off altitude differs from roof level. A 10 m roof error at 60 m altitude changes area by about 30%. Needs a decision before it ships |
-| Field-count validation | Compare region counts with the TMT/Tai Po field sheet (six frames, 260 groups) | The sheets are not yet in the project folder |
+| Approximate drone scale · **done in v2.15** | Read DJI `RelativeAltitude` and the 35 mm-equivalent focal length; ground spacing = height above roofs × 34.61 ÷ (f35 × image width), with an adjustable take-off height and calibration from a known area. Checked against climbs, courts and the 2026 survey ([research/drone-scale](../research/drone-scale/README.md)) | The take-off height varies by site (+75 m to −40 m on the 2026 flights) and must be set or calibrated |
+| Field-count validation · **done in v2.12** | Compare densities and region counts with the TMT/Tai Po field sheet (six frames, 260 groups) | The sheet's photo area (32,500 m²) is about 20% below the measured footprint |
 | Independent drone test set | Trace 4–6 frames from a site that never enters training. Lock them before any tuning | Labelling time |
 
 ## Phase 3 · Speed and maintainability (v3.0)
@@ -54,7 +54,7 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 
 ## Decisions needed
 
-1. **Approximate drone scale.** Ship it as an opt-in approximation, or keep drone photos unscaled until orthorectified?
+1. ~~**Approximate drone scale.**~~ Shipped in v2.15 as an automatic, clearly labelled approximation with an adjustable take-off height.
 2. **Field sheets.** Share the TMT/Tai Po marked sheets, or confirm they are unavailable.
 3. **First Drive link** (`141up7…`) returns "not found". Re-share it if it holds labels or field notes.
 
@@ -65,3 +65,7 @@ At the user's request the drone detector is HLY v3, trained on all 160 overhead 
 ### v2.14
 
 At the user's request the drone detector is HLY v4, trained on the same 160 photos with every candidate region reviewed by eye. It scored 65.3% held-out IoU against 64.9% for v1 and 59.3% for v3, the first label set to beat traced-only training, though by less than the one-point release rule. Next: review panels that no detector proposed, and get field checks for a flight it has not seen. See the [v2.14 notes](releases/v2.14.md).
+
+### v2.15
+
+Drone photos get approximate panel area from flight height, camera and an adjustable take-off height, calibrated against climb sequences, tennis courts and the 2026 survey. Next: an orthorectified mosaic per flight would remove the remaining error from slopes and tall buildings. See the [v2.15 notes](releases/v2.15.md).

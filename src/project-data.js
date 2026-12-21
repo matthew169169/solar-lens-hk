@@ -45,6 +45,12 @@ export function validateProject(data) {
     if (m.affine && (!Array.isArray(m.affine) || m.affine.length !== 6 || m.affine.some(v => !Number.isFinite(v)))) throw new Error('Invalid map transform.');
     if (m.affine && m.metric && Math.abs(m.affine[0] * m.affine[4] - m.affine[1] * m.affine[3]) < 1e-15) throw new Error('Image scale cannot be zero.');
     if (m.crs && !/^EPSG:\d+$/.test(m.crs)) throw new Error('Invalid coordinate system.');
+    if (m.drone != null) {
+      const d = m.drone, finite = v => typeof v === 'number' && Number.isFinite(v);
+      if (typeof d !== 'object' || !finite(d.relativeAltitude) || Math.abs(d.relativeAltitude) > 10000 || !finite(d.focal35) || d.focal35 <= 0 || d.focal35 > 2000 ||
+        (d.takeoff != null && (!finite(d.takeoff) || Math.abs(d.takeoff) > 500)) || [d.scaled, d.oblique].some(v => v != null && typeof v !== 'boolean') ||
+        [d.make, d.model].some(v => v != null && (typeof v !== 'string' || v.length > 100))) throw new Error('Invalid drone scale details.');
+    }
     if (typeof image.preview !== 'string' || (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image.preview) && !/^demo\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/i.test(image.preview))) throw new Error('Invalid project preview.');
     const ids = new Set();
     for (const feature of image.features) {

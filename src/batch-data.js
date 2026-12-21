@@ -44,11 +44,12 @@ export function batchTotals(rows) {
 }
 
 export function batchCsv(rows, field = {}) {
-  const header = ['photo', 'capture_date', 'width_px', 'height_px', 'status', 'sky_share_top', 'regions', 'coverage_pct', 'plan_area_m2', 'model', 'threshold', 'working_gsd_m', 'elapsed_s', 'note', 'field_groups', 'field_density_pct'];
+  const header = ['photo', 'capture_date', 'width_px', 'height_px', 'status', 'sky_share_top', 'regions', 'coverage_pct', 'plan_area_m2', 'model', 'threshold', 'working_gsd_m', 'elapsed_s', 'note', 'field_groups', 'field_density_pct', 'drone_takeoff_m', 'metres_per_pixel'];
   const round = (n, d) => Number.isFinite(n) ? +n.toFixed(d) : null;
   const lines = rows.map(row => [row.name, row.date, row.width, row.height, row.status, round(row.sky, 3), row.status === 'scanned' ? row.regions : null,
     round(row.coverage, 4), round(row.plan, 2), row.run?.model, row.run?.confidenceThreshold, row.run?.workingGsdM, row.run?.elapsedSeconds, row.note || '',
-    Number.isFinite(row.fieldGroups) ? row.fieldGroups : null, round(100 * fieldDensity(row.fieldGroups, field.groupSize, field.photoArea), 3)]);
+    Number.isFinite(row.fieldGroups) ? row.fieldGroups : null, round(100 * fieldDensity(row.fieldGroups, field.groupSize, field.photoArea), 3),
+    Number.isFinite(row.gsd) ? row.takeoff : null, round(row.gsd, 5)]);
   return [header, ...lines].map(line => line.map(csvCell).join(',')).join('\r\n');
 }
 

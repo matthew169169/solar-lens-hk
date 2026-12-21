@@ -2,6 +2,10 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Panel area for drone photos · v2.15
+
+Drone photos now get panel area and estimated counts from an approximate scale: the photo's recorded flight height and camera, plus the **take-off height** above the roofs, which you enter or calibrate from something of known size (a tennis court is 260.8 m²). Checked against climb sequences, tennis courts and the 2026 survey orthophoto: the take-off point was about +75 m above the roofs at Hong Lok Yuen, −18 m at Tai Mei Tuk and −35 m at Tai Po. Batch scan sums panel area and rescales it when the take-off height changes. See the [v2.15 notes](docs/releases/v2.15.md).
+
 ## HLY v4 trained on reviewed labels · v2.14
 
 **Drone · HLY v4** is now the drone detector. It learned from the same 160 drone photos as v3, but every candidate region in the 152 untraced photos was reviewed by eye: 7,283 candidates, 3,241 kept as panels, 3,588 rejected and 454 left out as unsure. It scored 65.3% held-out IoU against 64.9% for v1 and 59.3% for v3, and 68.4% on a held-out Tai Po village against 63.1% for v1. It overestimates the field-sheet densities more than v1 (0.99 against 0.67 points). See the [v2.14 notes](docs/releases/v2.14.md).
