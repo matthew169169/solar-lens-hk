@@ -16,15 +16,16 @@ const roleText = {
   traced: 'Training · manually traced',
   pseudo: 'Training · model agreement',
   yolo: 'Training · YOLO labels',
+  reviewed: 'Training · reviewed labels',
   screened: 'Screening only',
   oblique: 'Skipped · oblique view',
   'close-up': 'Skipped · close-up',
   'low pass': 'Skipped · low pass',
 };
 
-// Reports name their model in the role column: v1_role (live from 2.11) or v2_role.
+// Reports name their model in the role column: v1_role to v4_role (v4 live from 2.14).
 export function screenModel(csv) {
-  const match = /^frame,flight,(v[1-3])_role,regions,mask_percent\r?$/.exec(csv.slice(0, csv.indexOf('\n')));
+  const match = /^frame,flight,(v[1-4])_role,regions,mask_percent\r?$/.exec(csv.slice(0, csv.indexOf('\n')));
   if (!match) throw Error('Unexpected drone report');
   return match[1];
 }
@@ -37,7 +38,7 @@ export function currentRows(csv) {
   return lines.map(line => {
     const cells = line.split(',');
     const [id, flight, role, count, value] = cells;
-    const fit = role === 'traced' || role === 'pseudo' || role === 'yolo';
+    const fit = role === 'traced' || role === 'pseudo' || role === 'yolo' || role === 'reviewed';
     const skipped = !fit && role !== 'screened';
     if (cells.length !== 5 || !/^0\d{3}$/.test(id) || seen.has(id) || !['HLY', 'TMT'].includes(flight) ||
         !Object.hasOwn(roleText, role) || (skipped ? count !== '' || value !== ''
