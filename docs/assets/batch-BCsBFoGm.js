@@ -1,4 +1,4 @@
-import{b as P,a as q,d as H,n as R,M as T,o as j,e as B,f as z,l as V,p as Y,g as K,h as W,i as U,m as Q,j as J,k as X,q as Z,v as _}from"./index-DrygIhr3.js";const x=p=>String(p??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]),n=(p,c=0)=>Number.isFinite(p)?p.toLocaleString("en",{maximumFractionDigits:c}):"—",A={queued:"Queued",reading:"Reading",scanning:"Scanning",scanned:"Scanned",oblique:"Skipped · looks oblique",failed:"Could not scan",stopped:"Not scanned"};function te(p,c){p.innerHTML=`
+import{b as P,a as q,d as H,n as R,M as T,o as j,e as B,f as z,l as V,p as Y,g as K,h as W,i as U,m as Q,j as J,k as X,q as Z,v as _}from"./index-CzEL4uRU.js";const x=p=>String(p??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]),n=(p,c=0)=>Number.isFinite(p)?p.toLocaleString("en",{maximumFractionDigits:c}):"—",A={queued:"Queued",reading:"Reading",scanning:"Scanning",scanned:"Scanned",oblique:"Skipped · looks oblique",failed:"Could not scan",stopped:"Not scanned"};function te(p,c){p.innerHTML=`
     <section class="batch-hero">
       <div><div class="eyebrow">WHOLE FLIGHTS · ON THIS DEVICE</div><h2>Scan every photo in one run.</h2>
         <p>Choose a folder or several photos. Each one is read, checked for an oblique view, scanned and released before the next, so large flights fit in memory. Nothing is uploaded.</p></div>
@@ -9,7 +9,7 @@ import{b as P,a as q,d as H,n as R,M as T,o as j,e as B,f as z,l as V,p as Y,g a
       </div>
     </section>
     <section class="batch-controls">
-      <label>Detector<select id="batch-detector"><option value="drone">Drone · HLY v3</option><option value="aerial">Aerial · YOLOv8s</option></select></label>
+      <label>Detector<select id="batch-detector"><option value="drone">Drone · HLY v4</option><option value="aerial">Aerial · YOLOv8s</option></select></label>
       <label class="check-label"><input type="checkbox" id="batch-skip" checked /> Skip photos that look oblique</label>
       <div class="batch-actions"><button class="button primary" id="batch-start" disabled>Scan photos</button><button class="text-button" id="batch-cancel" hidden>Stop after this photo</button></div>
       <p class="batch-help">Oblique check: a photo is skipped when at least half of its top strip looks like sky. Drone scans cap the long edge at 1,536 px. Wide survey TIFFs use the aerial detector automatically. Results stay in this tab until you reload.</p>

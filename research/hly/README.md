@@ -171,6 +171,20 @@ It lost 5.6 points, with frame 464 falling from 74.7% to 41.2%. YOLO's false pos
 
 The user chose this model for the website in version 2.13 as **HLY v3** (`hly-v3.onnx`, [hly-v3.json](hly-v3.json)). On the six field-checked Tai Mei Tuk / Tai Po photos, its density was 0.57 points from the field estimate, against 0.67 for v1. Those photos were in its training set. `screen_v2.py --model v3` writes the v3 report used by Flight check.
 
+### Reviewed labels (HLY v4)
+
+Every candidate region in the 152 untraced overhead photos was reviewed by eye. Candidates are the connected regions of three detectors at low cutoffs (drone v1 and v3 with four flipped views at 0.30, aerial YOLO at 0.20). Each was shown on a crop of the full-resolution photo and marked as a panel, not a panel, or unsure: 3,241 panels, 3,588 not panels and 454 unsure out of 7,283. The candidates and decisions stay with the private photos, outside the repository. [train_claude_labels.py](train_claude_labels.py) builds the labels (unsure regions and a 3-pixel band around panels carry no loss) and runs the checks. [Results](claude-label-validation.json)
+
+| Held-out mean, four views | IoU | Precision | Recall | Frames better than v1 |
+| --- | ---: | ---: | ---: | ---: |
+| v1 (8 traced photos only) | 64.9% | 72.8% | 85.5% | |
+| YOLO labels, all 160 photos (v3) | 59.3% | 69.4% | 82.7% | 3 of 8 |
+| Reviewed labels, all 160 photos (v4) | 65.3% | 73.8% | 85.0% | 5 of 8 |
+
+A village hold-out trained without the 21 Tai Po photos from frame 0618 on and scored them against the reviewed labels: 68.4% IoU for the reviewed-label model, 63.1% for v1 and 56.9% for v3. Those labels come from the same review, so this check is not independent of the reviewer. On the six field-checked photos (in its training set), v4's density was 0.99 points from the field estimate, against 0.67 for v1.
+
+The user chose this model for the website in version 2.14 as **HLY v4** (`hly-v4.onnx`, [hly-v4.json](hly-v4.json)). `screen_v2.py --model v4` writes the v4 report used by Flight check.
+
 ## Reproduction
 
 Use Python 3.12 and the pinned [analysis dependencies](requirements.txt). Run these commands from the repository root. Keep the original 114 JPEGs in `../flight-data/HLY`, the nine additional TIFFs in `../flight-data/aerial`, and the original 22 TIFFs in `../HK Aerial Photo`. The scripts do not download data.

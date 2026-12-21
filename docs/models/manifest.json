@@ -16,10 +16,10 @@
   "class_unit": "solar region / array; not a verified individual module",
   "validation": "requires review and target-domain validation",
   "drone": {
-    "model": "solar-lens/hly-v3",
-    "file": "hly-v3.onnx",
+    "model": "solar-lens/hly-v4",
+    "file": "hly-v4.onnx",
     "bytes": 289352,
-    "sha256": "5423a665ba230145b152c0caaa05ffe91682f79ad73b5eeb88c67675fe159657",
+    "sha256": "e4921e041b78ba5ed78ef25583f639a2acf90ac5195b92d6db39d21569a96724",
     "input_shape": [
       1,
       3,
@@ -37,8 +37,8 @@
     "maxLongEdge": 1536,
     "minimumWorkingPixels": 100,
     "testTimeFlips": 4,
-    "training": "FlightNet trained from scratch on the eight traced Hong Lok Yuen frames plus all 152 untraced overhead photos of both flights, labelled by the aerial YOLO model alone. See research/hly.",
-    "validation": "Four folds on eight traced HLY photos with four views: mean IoU 59.3% vs 64.9% for v1 (3 of 8 frames better). Chosen by the user for the website in 2.13.",
+    "training": "FlightNet trained from scratch on the eight traced Hong Lok Yuen frames plus all 152 untraced overhead photos of both flights. Three detectors proposed 7,283 candidate regions; each was reviewed by eye on a full-resolution crop: 3,241 panels, 3,588 not panels, 454 unsure (no loss). See research/hly/train_claude_labels.py.",
+    "validation": "Four folds on eight traced HLY photos with four views: mean IoU 65.3% vs 64.9% for v1 and 59.3% for v3 (5 of 8 frames better than v1). Village hold-out on 21 Tai Po photos scored against reviewed labels: 68.4% vs 63.1% for v1 and 56.9% for v3. Field-sheet density error 0.99 points (v1 0.67) on six photos in its training set. Chosen by the user for the website in 2.14.",
     "experiments": [
       {
         "model": "solar-lens/hly-v1",
@@ -57,6 +57,15 @@
         "training": "FlightNet trained from scratch on the eight traced Hong Lok Yuen frames plus 46 overhead frames of the 16 Nov 2026 TMT/Tai Po flight with agreement pseudo-labels (share 0.25, 3-pixel band). See research/hly.",
         "validation": "Four folds on eight traced HLY photos. Mean IoU with four views was 64.2% for v2 and 64.9% for traced-only training. With one view the scores were 63.1% and 60.8%. No independent traced test flight.",
         "status": "not adopted in 2.11; live in 2.7-2.10"
+      },
+      {
+        "model": "solar-lens/hly-v3",
+        "file": "hly-v3.onnx",
+        "bytes": 289352,
+        "sha256": "5423a665ba230145b152c0caaa05ffe91682f79ad73b5eeb88c67675fe159657",
+        "training": "FlightNet trained from scratch on the eight traced Hong Lok Yuen frames plus all 152 untraced overhead photos of both flights, labelled by the aerial YOLO model alone. See research/hly.",
+        "validation": "Four folds on eight traced HLY photos with four views: mean IoU 59.3% vs 64.9% for v1 (3 of 8 frames better). Field-sheet density error 0.57 points on six TMT / Tai Po photos that were in its training set.",
+        "status": "live in 2.13"
       }
     ]
   }

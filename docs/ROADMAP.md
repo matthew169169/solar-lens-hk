@@ -61,3 +61,7 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 ### v2.13
 
 At the user's request the drone detector is HLY v3, trained on all 160 overhead drone photos with YOLO labels. It scored 59.3% held-out IoU against 64.9% for v1. Hand-checked labels remain the most promising way to improve the drone model. See the [v2.13 notes](releases/v2.13.md).
+
+### v2.14
+
+At the user's request the drone detector is HLY v4, trained on the same 160 photos with every candidate region reviewed by eye. It scored 65.3% held-out IoU against 64.9% for v1 and 59.3% for v3, the first label set to beat traced-only training, though by less than the one-point release rule. Next: review panels that no detector proposed, and get field checks for a flight it has not seen. See the [v2.14 notes](releases/v2.14.md).

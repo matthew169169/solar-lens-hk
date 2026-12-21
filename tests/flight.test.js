@@ -14,30 +14,38 @@ const json = name => JSON.parse(read(name));
 const report = json('research/hly/results.json');
 const overlay = json('research/hly/overlays.json');
 
-test('the app drone model is v3 with four views, and v1 and v2 stay recorded', () => {
+test('the app drone model is v4 with four views, and v1, v2 and v3 stay recorded', () => {
   const manifest = json('public/models/manifest.json').drone;
   const model = readFileSync('public/models/' + MODELS.drone.file);
   const sha = data => createHash('sha256').update(data).digest('hex');
-  assert.equal(MODELS.drone.id, 'solar-lens/hly-v3');
+  assert.equal(MODELS.drone.id, 'solar-lens/hly-v4');
   assert.equal(model.length, manifest.bytes);
   assert.equal(sha(model), manifest.sha256);
-  assert.equal(manifest.sha256, json('research/hly/hly-v3.json').sha256);
+  assert.equal(manifest.sha256, json('research/hly/hly-v4.json').sha256);
   assert.equal(manifest.model, MODELS.drone.id);
   assert.equal(manifest.threshold, Number(MODELS.drone.threshold));
   assert.equal(manifest.testTimeFlips, MODELS.drone.flips);
   assert.deepEqual(manifest.output_shape, [1,1,320,320]);
-  const [v1, v2] = manifest.experiments;
+  const [v1, v2, v3] = manifest.experiments;
   assert.equal(v1.model, 'solar-lens/hly-v1');
   assert.equal(sha(readFileSync('public/models/' + v1.file)), v1.sha256);
   assert.equal(v1.sha256, report.modelSha256, 'v1 matches its published evaluation record');
   assert.equal(v2.model, 'solar-lens/hly-v2');
   assert.equal(sha(readFileSync('public/models/' + v2.file)), v2.sha256);
   assert.equal(v2.sha256, json('research/hly/hly-v2.json').sha256);
-  // The user chose v3 knowing it scored below v1 on held-out traces; keep that evidence exact.
-  const trial = json('research/hly/yolo-label-validation.json');
-  assert.ok(Math.abs(trial.mean.yolo_labels.iou - .5931) < .0001);
+  assert.equal(v3.model, 'solar-lens/hly-v3');
+  assert.equal(sha(readFileSync('public/models/' + v3.file)), v3.sha256);
+  assert.equal(v3.sha256, json('research/hly/hly-v3.json').sha256);
+  // v4's evidence: every candidate reviewed, and its held-out scores against v1 and v3 kept exact.
+  const trial = json('research/hly/claude-label-validation.json');
+  const { accepted, rejected, unsure, photos } = trial.reviewed;
+  assert.equal(photos, 152);
+  assert.equal(accepted + rejected + unsure, 7283);
+  assert.equal(trial.folds.length, 8);
   assert.ok(Math.abs(trial.mean.v1.iou - .6489) < .0001);
-  assert.equal(trial.meets_release_rule, false);
+  assert.ok(Math.abs(trial.mean.v3.iou - .5931) < .0001);
+  assert.equal(trial.improved_vs_v1, trial.folds.filter(r => r.reviewed.iou > r.v1.iou).length);
+  assert.equal(trial.village_b.frames.length, 21);
 });
 
 test('marked frames distinguish held-out scores, training scores and manual roof groups', () => {

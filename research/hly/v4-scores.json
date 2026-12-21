@@ -1,0 +1,130 @@
+{
+  "501": {
+    "validation": {
+      "regions": 19,
+      "coverage": 4.311,
+      "precision": 0.8205,
+      "recall": 0.9026,
+      "iou": 0.7537
+    },
+    "deployed": {
+      "regions": 14,
+      "coverage": 4.224,
+      "precision": 0.8482,
+      "recall": 0.9143,
+      "iou": 0.7858
+    }
+  },
+  "510": {
+    "validation": {
+      "regions": 20,
+      "coverage": 5.348,
+      "precision": 0.7686,
+      "recall": 0.8827,
+      "iou": 0.6973
+    },
+    "deployed": {
+      "regions": 16,
+      "coverage": 5.451,
+      "precision": 0.7748,
+      "recall": 0.9071,
+      "iou": 0.7178
+    }
+  },
+  "464": {
+    "validation": {
+      "regions": 14,
+      "coverage": 5.375,
+      "precision": 0.7379,
+      "recall": 0.9885,
+      "iou": 0.7317
+    },
+    "deployed": {
+      "regions": 13,
+      "coverage": 4.686,
+      "precision": 0.8457,
+      "recall": 0.9877,
+      "iou": 0.8369
+    }
+  },
+  "469": {
+    "validation": {
+      "regions": 26,
+      "coverage": 3.698,
+      "precision": 0.6435,
+      "recall": 0.9433,
+      "iou": 0.6195
+    },
+    "deployed": {
+      "regions": 23,
+      "coverage": 3.565,
+      "precision": 0.67,
+      "recall": 0.9467,
+      "iou": 0.6456
+    }
+  },
+  "478": {
+    "validation": {
+      "regions": 29,
+      "coverage": 7.374,
+      "precision": 0.7868,
+      "recall": 0.8518,
+      "iou": 0.692
+    },
+    "deployed": {
+      "regions": 31,
+      "coverage": 8.051,
+      "precision": 0.7465,
+      "recall": 0.8823,
+      "iou": 0.6789
+    }
+  },
+  "488": {
+    "validation": {
+      "regions": 26,
+      "coverage": 5.672,
+      "precision": 0.7621,
+      "recall": 0.8283,
+      "iou": 0.6581
+    },
+    "deployed": {
+      "regions": 23,
+      "coverage": 6.337,
+      "precision": 0.7361,
+      "recall": 0.8938,
+      "iou": 0.6769
+    }
+  },
+  "542": {
+    "validation": {
+      "regions": 50,
+      "coverage": 4.624,
+      "precision": 0.7011,
+      "recall": 0.744,
+      "iou": 0.5648
+    },
+    "deployed": {
+      "regions": 46,
+      "coverage": 4.951,
+      "precision": 0.7178,
+      "recall": 0.8154,
+      "iou": 0.6175
+    }
+  },
+  "577": {
+    "validation": {
+      "regions": 57,
+      "coverage": 5.22,
+      "precision": 0.6811,
+      "recall": 0.6585,
+      "iou": 0.5033
+    },
+    "deployed": {
+      "regions": 51,
+      "coverage": 5.548,
+      "precision": 0.7032,
+      "recall": 0.7227,
+      "iou": 0.5538
+    }
+  }
+}
