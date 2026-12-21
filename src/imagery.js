@@ -2,6 +2,8 @@ import { captureDate } from './photo-date.js';
 import proj4 from 'proj4';
 import { rasterBands } from './raster-bands.js';
 import { previewWindow, previewDimensions } from './scan-plan.js';
+import { readDroneMetadata, applyDroneScale } from './drone-scale.js';
+import { skyShare, looksOblique } from './batch-data.js';
 
 const previewReaders = new WeakMap();
 
@@ -30,7 +32,8 @@ function crsDefinition(code) {
   if (code >= 32701 && code <= 32760) proj4.defs(`EPSG:${code}`, `+proj=utm +zone=${code - 32700} +south +datum=WGS84 +units=m +no_defs`);
   return `EPSG:${code}`;
 }
-export async function openImage(file, { onProgress = () => {} } = {}) {
+// takeoff: the drone take-off point's height above the roofs (m), used for the approximate drone scale.
+export async function openImage(file, { onProgress = () => {}, takeoff = 0 } = {}) {
   onProgress(.02);
   let previewing = true;
   const isTiff = /\.tiff?$/i.test(file.name) || file.type.includes('tiff');
@@ -78,7 +81,15 @@ export async function openImage(file, { onProgress = () => {} } = {}) {
   try {
     const { width, height } = previewDimensions(meta.width, meta.height);
     const preview = await read([0, 0, meta.width, meta.height], width, height);
-    const date = isTiff ? '' : captureDate(await file.slice(0, 256 * 1024).arrayBuffer());
+    const head = isTiff ? null : await file.slice(0, 512 * 1024).arrayBuffer();
+    const date = isTiff ? '' : captureDate(head);
+    const drone = isTiff ? null : readDroneMetadata(head);
+    if (drone) {
+      // Photos that look oblique (sky across the top) get no scale: one number cannot measure them.
+      const top = preview.getContext('2d').getImageData(0, 0, width, Math.max(1, Math.round(height * .12)));
+      const sky = skyShare(top.data, width, Math.max(1, Math.round(height * .12)) / .12);
+      meta = applyDroneScale({ ...meta, drone }, takeoff, { oblique: looksOblique(sky) });
+    }
     previewing = false; onProgress(1);
     return { name: file.name, sizeBytes: file.size, sampleFingerprint: await fingerprintSample(file), previewSize: { width, height }, date: date || (file.name.match(/(?:19|20)\d{2}/) || [''])[0], meta, read, dispose, preview: preview.toDataURL('image/jpeg', .88), features: [], analyzed: false };
   } catch (error) { dispose?.(); throw error; }

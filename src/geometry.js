@@ -150,6 +150,7 @@ export function geojson(images, settings) {
 }
 export function csvCell(value) {
   let s = value == null ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  // Text starting with a formula character is quoted; real numbers (such as −18) cannot be formulas.
+  if (!(typeof value === 'number' && Number.isFinite(value)) && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return '"' + s.replaceAll('"', '""') + '"';
 }
