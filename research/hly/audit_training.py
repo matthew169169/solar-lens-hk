@@ -18,7 +18,8 @@ import train_pseudo as tp
 from train import HERE, WIDTH, HEIGHT
 
 TMT = 'TMT-TaiPo-2026-11-16'
-MODELS = tp.ROOT / 'public/models'
+MODELS = HERE / 'models'  # retired drone models
+AERIAL = tp.ROOT / 'public/models/solar.onnx'
 STEPS, SHARE, BAND = 1200, .25, 3
 BUFFER = 10  # remove adjacent HLY shots on either side of validation views
 
@@ -87,7 +88,7 @@ def prepare(paths, roles, out):
     v2 = next(m for m in manifest['drone']['experiments'] if m['model'] == 'solar-lens/hly-v2')
     for name, meta in [('solar.onnx', manifest), ('hly-v1.onnx', manifest['drone']), ('hly-v2.onnx', v2)]:
         check(digest(MODELS / name) == meta['sha256'], f'Incorrect model {name}')
-    aerial = tp.session(MODELS / 'solar.onnx')
+    aerial = tp.session(AERIAL)
     cache = out / 'masks'
     cache.mkdir(exist_ok=True)
     for i, key in enumerate(k for k, role in roles.items() if role == 'pseudo'):

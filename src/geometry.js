@@ -1,5 +1,6 @@
 import proj4 from 'proj4';
 import clipping from 'polygon-clipping';
+import { photoFactor, counted } from './factor.js';
 
 proj4.defs('EPSG:2326', '+proj=tmerc +lat_0=22.3121333333333 +lon_0=114.178555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.243649,-1.158827,-1.094246 +units=m +no_defs');
 const coordinateTransforms = new Map();
@@ -55,43 +56,48 @@ export function centerPixelArea(meta) {
   const center = meta.crs === 'EPSG:3857' ? location(meta, [meta.width / 2, meta.height / 2]) : null;
   return groundFactor(meta, pixelAreaM2(meta), center);
 }
-export function measure(feature, meta, settings) {
-  const position = location(meta, centroid(feature.rings));
-  return dimensions(feature, settings, polygonArea(feature.rings), groundFactor(meta, pixelAreaM2(meta), position), position);
+// measured: area of the outline in the photo. plan: its share of the real panel area, which is
+// measured × the location's Y, or the measured area itself once a person has checked the outline.
+export function measure(feature, image, settings) {
+  const { meta } = image, position = location(meta, centroid(feature.rings));
+  return dimensions(feature, settings, polygonArea(feature.rings), groundFactor(meta, pixelAreaM2(meta), position), position, photoFactor(image));
 }
-function dimensions(feature, settings, pixels, factor, position) {
-  const plan = factor == null ? null : pixels * factor;
+function dimensions(feature, settings, pixels, factor, position, y) {
+  const measured = factor == null ? null : pixels * factor;
+  const plan = measured == null ? null : counted(feature) ? measured : measured * y;
   const tiltValue = feature.tilt ?? settings.tilt;
   const tilt = tiltValue === '' || tiltValue == null ? null : Number(tiltValue);
   const face = plan == null || tilt == null ? null : plan / Math.cos(tilt * Math.PI / 180);
   const known = Number.isInteger(feature.count) && feature.count >= 0;
   const moduleArea = Number(feature.moduleArea ?? settings.moduleArea);
   const estimate = face != null && moduleArea > 0 ? Math.max(0, Math.round(face / moduleArea)) : null;
-  return { plan, face, count: known ? feature.count : estimate, estimated: !known, position, tilt, moduleArea };
+  return { measured, plan, face, count: known ? feature.count : estimate, estimated: !known, position, tilt, moduleArea };
 }
 export function summary(image, settings) {
   if (!image || !image.analyzed) return null;
   const { meta } = image;
-  const factor = pixelAreaM2(meta);
-  let arrays = 0, reviewed = 0, pixels = 0, count = 0, estimated = false;
-  let plan = factor == null ? null : 0, face = plan;
+  const factor = pixelAreaM2(meta), y = photoFactor(image);
+  let arrays = 0, reviewed = 0, pixels = 0, real = 0, count = 0, estimated = false;
+  let plan = factor == null ? null : 0, face = plan, measured = plan;
   for (const feature of image.features) {
     if (feature.excluded) continue;
     // Only Web Mercator needs a latitude to measure area. A summary doesn't
     // export coordinates, so skip all other reprojections and read each ring once.
     const area = polygonArea(feature.rings);
     const point = meta.crs === 'EPSG:3857' ? location(meta, centroid(feature.rings)) : null;
-    const m = dimensions(feature, settings, area, groundFactor(meta, factor, point), point);
+    const m = dimensions(feature, settings, area, groundFactor(meta, factor, point), point, y);
     arrays++;
     if (feature.reviewed) reviewed++;
-    pixels += area;
+    pixels += area; real += counted(feature) ? area : area * y;
     count = count == null || m.count == null ? null : count + m.count;
     plan = plan == null || m.plan == null ? null : plan + m.plan;
+    measured = measured == null || m.measured == null ? null : measured + m.measured;
     face = face == null || m.face == null ? null : face + m.face;
     estimated ||= m.estimated;
   }
   if (!arrays && settings.tilt === '') face = null;
-  return { arrays, coverage: 100 * pixels / (meta.width * meta.height), count, estimated, plan, face, reviewed };
+  const whole = meta.width * meta.height;
+  return { arrays, coverage: 100 * pixels / whole, realCoverage: 100 * real / whole, y, count, estimated, measured, plan, face, reviewed };
 }
 
 // Zoom and pan repeatedly ask about the same immutable pair of image metadata.
@@ -131,13 +137,13 @@ export function geojson(images, settings) {
   images.forEach((image, index) => {
     if (!image?.analyzed) return;
     image.features.filter(f => !f.excluded).forEach(f => {
-      const m = measure(f, image.meta, settings);
+      const m = measure(f, image, settings);
       const rings = f.rings.map(r => r.map(p => location(image.meta, p)));
       if (rings.some(r => r.some(p => !p))) { missing.push(f.id); return; }
       features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: rings }, properties: {
         id: f.id, period: index % 2 ? 'newer' : 'older', image: image.name, date: image.date,
         count: m.count, count_method: m.estimated ? 'area-based estimate' : 'manual count',
-        plan_area_m2: m.plan, face_area_m2: m.face,
+        image_area_m2: m.measured, location: image.meta.factor?.location ?? null, factor_y: photoFactor(image), plan_area_m2: m.plan, face_area_m2: m.face,
         assumed_tilt_deg: m.tilt, module_face_area_m2: m.moduleArea,
         reviewed: f.reviewed, review_note: f.note || '', confidence: f.score ?? null, method: f.method || 'AI segmentation',
         scan_model: image.run?.model ?? null, threshold: image.run?.confidenceThreshold ?? null,
@@ -146,7 +152,7 @@ export function geojson(images, settings) {
       } });
     });
   });
-  return { type: 'FeatureCollection', features, skipped_unlocated_ids: missing, generated_at: new Date().toISOString(), note: 'AI candidates require review. Counts are estimates unless manually entered. Areas depend on image scale and assumed tilt.' };
+  return { type: 'FeatureCollection', features, skipped_unlocated_ids: missing, generated_at: new Date().toISOString(), note: 'AI candidates require review. Counts are estimates unless manually entered. plan_area_m2 = image_area_m2 × factor_y for regions nobody has checked; Y is accurate for a whole photo, not one roof.' };
 }
 export function csvCell(value) {
   let s = value == null ? '' : String(value);

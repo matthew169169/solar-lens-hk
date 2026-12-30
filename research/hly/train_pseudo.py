@@ -224,7 +224,7 @@ def main():
     parser.add_argument('--reviewed-photos', type=Path, help='Folder holding the original photos named in the exports')
     parser.add_argument('--aerial-positive', type=float, default=.35, help='Aerial cutoff that must agree with the drone teacher for a positive')
     parser.add_argument('--teacher-run', type=Path, help='Self-training round: use fold-*-pseudo.onnx from this earlier run as each fold teacher')
-    parser.add_argument('--final-teacher', type=Path, default=ROOT / 'public/models/hly-v1.onnx')
+    parser.add_argument('--final-teacher', type=Path, default=HERE / 'models/hly-v1.onnx')
     parser.add_argument('--final-name', default='hly-v2')
     args = parser.parse_args()
     if (not 0 <= args.folds <= len(FOLDS) or (not args.folds and not args.final) or args.steps < 1

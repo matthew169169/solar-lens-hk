@@ -1,30 +1,20 @@
-import { modelFor } from './models.js';
-const defaults = { detector: 'aerial', tilt: '0', moduleArea: '2.2', threshold: '.35', gsd: '.10' };
+import { validFactor } from './factor.js';
+const defaults = { tilt: '0', moduleArea: '2.2' };
 export function normalizeSettings(input = {}, fallback = defaults) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid measurement settings.');
-  const result = { ...defaults, ...fallback };
-  if (input.detector !== undefined) {
-    if (typeof input.detector !== 'string') throw new Error('Invalid solar detector.');
-    modelFor(input);
-    result.detector = input.detector;
-  }
+  // Detector, threshold and resolution settings from earlier versions are ignored: YOLO runs one fixed way.
+  const result = { tilt: fallback.tilt ?? defaults.tilt, moduleArea: fallback.moduleArea ?? defaults.moduleArea };
   // Messages name the field as the user sees it, with its allowed range.
   const ranges = {
     tilt: 'Panel tilt must be between 0 and 80 degrees. Leave it blank if the tilt is unknown.',
     moduleArea: 'Module area must be between 0.1 and 20 m².',
-    threshold: 'Detection threshold must be between 0.10 and 0.95.',
   };
-  for (const [key, min, max] of [['tilt', 0, 80], ['moduleArea', .1, 20], ['threshold', .1, .95]]) {
+  for (const [key, min, max] of [['tilt', 0, 80], ['moduleArea', .1, 20]]) {
     if (input[key] === undefined) continue;
     if (key === 'tilt' && input[key] === '') { result[key] = ''; continue; }
     const value = Number(input[key]);
     if (input[key] === '' || input[key] === null || !Number.isFinite(value) || value < min || value > max) throw new Error(ranges[key]);
     result[key] = String(value);
-  }
-  if (input.gsd !== undefined) {
-    const gsd = Number(input.gsd);
-    if (![.06, .1, .15].includes(gsd)) throw new Error('Working resolution must be 0.06, 0.10 or 0.15 m per pixel.');
-    result.gsd = gsd === .1 ? '.10' : gsd === .06 ? '.06' : '.15';
   }
   return result;
 }
@@ -45,6 +35,7 @@ export function validateProject(data) {
     if (m.affine && (!Array.isArray(m.affine) || m.affine.length !== 6 || m.affine.some(v => !Number.isFinite(v)))) throw new Error('Invalid map transform.');
     if (m.affine && m.metric && Math.abs(m.affine[0] * m.affine[4] - m.affine[1] * m.affine[3]) < 1e-15) throw new Error('Image scale cannot be zero.');
     if (m.crs && !/^EPSG:\d+$/.test(m.crs)) throw new Error('Invalid coordinate system.');
+    if (m.factor != null && !validFactor(m.factor)) throw new Error('Invalid location factor.');
     if (m.drone != null) {
       const d = m.drone, finite = v => typeof v === 'number' && Number.isFinite(v);
       if (typeof d !== 'object' || !finite(d.relativeAltitude) || Math.abs(d.relativeAltitude) > 10000 || !finite(d.focal35) || d.focal35 <= 0 || d.focal35 > 2000 ||

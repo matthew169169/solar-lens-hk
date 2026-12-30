@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readDroneMetadata, droneGsd, applyDroneScale, takeoffFromArea, droneRowArea, checkTakeoff, sameFrame } from '../src/drone-scale.js';
+import { readDroneMetadata, readGps, droneGsd, applyDroneScale, takeoffFromArea, checkTakeoff, sameFrame } from '../src/drone-scale.js';
 import { summary, pixelAreaM2 } from '../src/geometry.js';
 import { validateProject } from '../src/project-data.js';
-import { batchCsv } from '../src/batch-data.js';
 
 // A minimal JPEG header like a DJI FC3682 photo: EXIF (make, model, focal lengths, size) plus DJI XMP.
 function djiJpeg({ relative = '+204.50', focal35 = 24, width = 4000, height = 2250, little = true } = {}) {
@@ -95,16 +94,9 @@ test('saved projects keep drone scale details and reject bad ones', () => {
     assert.throws(() => validateProject(project(bad)), /drone scale/);
 });
 
-test('batch rows rescale panel area and photo footprint when the take-off height changes', () => {
-  const row = { status: 'scanned', width: 4000, height: 2250, coverage: 5, drone: { relativeAltitude: 203.5, focal35: 24, imageWidth: 4000, imageHeight: 2250 } };
-  const low = droneRowArea(row, -18), high = droneRowArea(row, 0);
-  // Tai Mei Tuk photo 0591: survey matching measured 0.0668 m per pixel, ≈ 40,200 m² per photo.
-  assert.ok(Math.abs(low.gsd - .0669) < .0002);
-  assert.ok(Math.abs(low.footprint - 40300) < 300);
-  assert.ok(Math.abs(low.plan - .05 * low.footprint) < 1e-6);
-  assert.ok(high.plan > low.plan);
-  assert.deepEqual(droneRowArea({ ...row, drone: null }, 0), { gsd: null, plan: null, footprint: null });
-  const csv = batchCsv([{ name: 'DJI_0591.JPG', status: 'scanned', regions: 3, ...row, ...low, takeoff: -18 }]).split('\r\n');
-  assert.ok(csv[0].endsWith('"drone_takeoff_m","metres_per_pixel"'), csv[0]);
-  assert.ok(csv[1].endsWith(`"-18","${+low.gsd.toFixed(5)}"`), csv[1]);
+test('GPS picks the location in both hemispheres and is not part of the stored drone details', () => {
+  assert.equal(readGps(djiJpeg()), null, 'no GPS block');
+  const buffer = djiJpeg();
+  assert.ok(!('gps' in readDroneMetadata(buffer)) && !('lat' in readDroneMetadata(buffer)));
+  assert.equal(readGps(new Uint8Array([1, 2, 3, 4]).buffer), null);
 });

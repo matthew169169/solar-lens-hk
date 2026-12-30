@@ -114,7 +114,7 @@ export function mountSolar(page, download, setTab) {
     el('note').textContent = `${stations[id]} records through ${series[id].through}. Select a month for details. ` +
       (result.complete ? 'All days have complete readings.' : 'Striped bars cover partial months. Missing days are excluded.');
     el('regions').textContent = measurement
-      ? `${measurement.reviewed}/${measurement.arrays} areas reviewed · ${measurement.plan == null ? 'Unknown scale' : number(measurement.plan) + ' m² footprint'}`
+      ? `${measurement.reviewed}/${measurement.arrays} areas reviewed · ${measurement.plan == null ? 'Unknown scale' : number(measurement.plan) + ' m² real panel area'}`
       : 'No measurements for this photo.';
     const message = !measurement ? 'Add a photo and run detection in Comparison.'
       : !measurement.arrays ? 'No included areas. Check the review filter or inspect the photo.'
@@ -159,7 +159,7 @@ export function mountSolar(page, download, setTab) {
   el('flight').onclick = () => { el('date').value = '2026-11-12'; lookup(); };
   el('capture').onclick = () => { el('date').value = context.date; lookup(); };
   const weather = mountWeather(el);
-  return (project, flightDay = false) => {
+  return project => {
     state = project;
     const changed = lastStudy !== state.projectId || lastActive !== state.active;
     if (changed || !state.images[index]) index = state.active;
@@ -173,13 +173,7 @@ export function mountSolar(page, download, setTab) {
     }));
     el('photo').value = index;
     compute(changed);
-    if (flightDay) el('date').value = '2026-11-12';
     lookup();
-    if (flightDay) requestAnimationFrame(() => {
-      const section = page.querySelector('.hk-lookup');
-      section.focus({ preventScroll:true });
-      section.scrollIntoView({ block:'center' });
-    });
     weather(state.datasetId);
   };
 }
@@ -189,7 +183,7 @@ const references = {
   haeco: ['Chek Lap Kok','Islands District'], fairviewpark: ['Yuen Long Park','Yuen Long'],
   honglokyuen: ['Tai Po','Tai Po'], taipo: ['Tai Po','Tai Po'], tmt: ['Tai Po','Tai Po'], yl: ['Yuen Long Park','Yuen Long'],
   cheungchau: ['Cheung Chau','Islands District'], lamma: ['Cheung Chau','Islands District'],
-  saikung: ['Sai Kung','Sai Kung'], ymt: ["King's Park",'Yau Tsim Mong'], sheko: ['Stanley','Southern District'],
+  saikung: ['Sai Kung','Sai Kung'], ymt: ["King's Park",'Yau Tsim Mong'], sheko: ['Happy Valley','Wan Chai'],
 };
 function mountWeather(el) {
   let storage;

@@ -1,10 +1,10 @@
 import { previewDimensions, scanWorkload } from './scan-plan.js';
-import { MODELS } from './models.js';
+import { MODEL } from './models.js';
 import { originalPlaceIds } from './library-policy.js';
 
-// Coarsest aerial setting offered by the app. It is a guard against losing
-// detail on a second downsample, not an accuracy guarantee at this spacing.
-const surveyLimit = .15;
+// The working resolution. It guards against losing detail on a second downsample
+// (with a little room for rounding), not an accuracy guarantee at this spacing.
+const surveyLimit = MODEL.workingGsd * 1.02;
 export const suppliedPreview = image => /^demo\/[\w-]+\.jpe?g$/i.test(image?.preview || '');
 export const emptyScan = image => !!image?.analyzed && image.features.length === 0;
 
@@ -16,34 +16,24 @@ export function estimatedScale(image) {
   return Math.max(width / size.width, height / size.height, 1);
 }
 
-export function needsAerial(image) {
-  if (suppliedPreview(image)) return true;
-  // Preserve overhead drone imagery, including small calibrated crops.
-  const { workingGsdM } = scanWorkload(image.meta, { detector: 'drone' }, estimatedScale(image));
-  return workingGsdM > surveyLimit && /\.tiff?$/i.test(image.name);
-}
-
 // Check the entire selection before starting a run. Repeat on the actual
 // decoded source inside detect() in case a saved preview size was inaccurate.
-export function scanIssue(image, settings) {
+export function scanIssue(image) {
   const scale = estimatedScale(image);
   const preview = !image.read || image.detectionSource === 'reduced preview';
-  const work = scanWorkload(image.meta, settings, scale);
+  const work = scanWorkload(image.meta, scale, image.name);
   if (preview && (suppliedPreview(image) || (scale > 1 && (
     (work.nativeGsd && work.nativeGsd * scale > surveyLimit) ||
     (image.features?.length && image.run?.source !== 'reduced preview')
   )))) {
     return { action:'attach', message: `${image.name} is a reduced preview. Attach the original to run a new detection without losing detail.` };
   }
-  if (settings.detector === 'drone' && needsAerial(image)) {
-    return { action:'aerial', message: `${image.name} covers a wide area. The drone model shrinks this survey too far to resolve small roofs. Use the aerial detector.` };
-  }
   return null;
 }
 
-export function selectionIssue(pending, settings) {
+export function selectionIssue(pending) {
   for (const { image, index } of pending) {
-    const issue = scanIssue(image, settings);
+    const issue = scanIssue(image);
     if (issue) return { ...issue, index };
   }
   return null;
@@ -52,7 +42,7 @@ export function selectionIssue(pending, settings) {
 export function emptyReason(run) {
   if (run?.regionsBeforeFilter > 0) return 'Every candidate fell below the minimum region size.';
   if (run?.source === 'reduced preview') return 'Small roofs may have disappeared in the preview. Reattach the original.';
-  return 'Check the detector, photo detail and threshold, then inspect the roof manually.';
+  return 'Check the photo detail, then inspect the roof manually.';
 }
 
 export function recoveryId(project) {
@@ -70,7 +60,7 @@ export function recoverStudy(project, reference) {
   const images = project.images.map((im, index) => {
     const source = reference.images[index];
     if (!emptyScan(im) || im.run?.source !== 'reduced preview' || !suppliedPreview(im) ||
-        !source?.analyzed || !source.features.length || source.run?.model !== MODELS.aerial.id ||
+        !source?.analyzed || !source.features.length || source.run?.model !== MODEL.id ||
         (im.run.image && im.run.image !== im.name) ||
         source.name !== im.name || source.preview !== im.preview ||
         source.meta.width !== im.meta.width || source.meta.height !== im.meta.height) return im;
@@ -79,7 +69,22 @@ export function recoverStudy(project, reference) {
       recoveredPreview: { model: im.run.model, workingGsdM: im.run.workingGsdM, timestamp: im.run.timestamp } } };
   });
   if (!recovered) return project;
-  const settings = project.settings?.detector === 'drone'
-    ? { ...project.settings, detector:'aerial', threshold:MODELS.aerial.threshold } : project.settings;
-  return { ...project, images, settings, updatedAt:new Date().toISOString() };
+  return { ...project, images, updatedAt:new Date().toISOString() };
+}
+
+// Saved copies of supplied studies keep the outlines from the version that saved them. Photos the
+// user never edited take the current supplied outlines, which match the trained factor Y.
+const untouched = im => suppliedPreview(im) && im.run?.inferenceEngine === 'Ultralytics CPU' &&
+  im.features.every(f => !f.reviewed && !f.excluded && f.count == null && !f.note && f.tilt == null && f.moduleArea == null && !f.method?.startsWith('Manual'));
+export const refreshable = project => originalPlaceIds.includes(project?.datasetId) && project.images.some(im => im && untouched(im));
+export function refreshStudy(project, reference) {
+  if (!refreshable(project)) return project;
+  let changed = false;
+  const images = project.images.map((im, index) => {
+    const source = reference.images[index];
+    if (!im || !untouched(im) || source?.name !== im.name || source.meta.width !== im.meta.width) return im;
+    changed = true;
+    return { ...structuredClone(source), date: im.date, meta: { ...im.meta, factor: source.meta.factor } };
+  });
+  return changed ? { ...project, title: project.title === 'Shek O' ? reference.title : project.title, images, updatedAt: new Date().toISOString() } : project;
 }

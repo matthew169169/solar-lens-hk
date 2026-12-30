@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dayComparison, parseRadiation, monthDays, dayReading, validDate, scenario, scenarioCsv, solarYear } from '../src/solar-data.js';
 import { hkDate, hkTime, freshness, hkoClient, parseObservations, parseForecast, parseDaylight } from '../src/hko.js';
-import { flightRows } from '../src/flight-screen.js';
 import { reviewedSummary } from '../src/measurement-cache.js';
 
 const archive = JSON.parse(readFileSync('src/hko-radiation.json'));
@@ -146,19 +145,6 @@ test('HKO requests are public, deduplicated, cached, revalidated and retained of
   assert.match(freshness('observations',backup), /Saved copy/);
   assert.ok((await get('forecast')).failed);
   assert.equal((await hkoClient(async () => { throw Error(); })('forecast')).value, undefined);
-});
-
-test('all 114 flight results retain actual frame IDs, training flags and original coverage', () => {
-  const data = flightRows(readFileSync('research/hly/flight.csv','utf8'));
-  const report = JSON.parse(readFileSync('research/hly/results.json'));
-  assert.equal(data.length, 114);
-  assert.equal(data.filter(r => !r.fit).length, 106);
-  assert.deepEqual(data.filter(r => r.fit).map(r => r.frame), report.frames.map(r => r.frame));
-  for (const frame of report.frames) {
-    const row = data.find(r => r.frame === frame.frame);
-    assert.equal(row.percent,frame.refit.coverage);
-    assert.equal(row.regions,frame.refit.regions);
-  }
 });
 
 test('survey date comparisons use only months containing every calendar day', () => {

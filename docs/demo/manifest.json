@@ -72,7 +72,7 @@
     },
     {
       "id": "sheko",
-      "title": "Shek O",
+      "title": "Wan Chai",
       "path": "demo/sheko.json",
       "olderYear": 2017,
       "newerYear": 2025
@@ -80,5 +80,5 @@
   ],
   "model": "finloop/yolov8s-seg-solar-panels",
   "modelWeightsSha256": "9379f467a6e97a72bbda1ff81096e56f8f87831660b29436fc5783a043e0b94b",
-  "notice": "AI candidate arrays are unreviewed and can contain missed panels or false positives. Counts require manual review or explicit module-area estimates. Years come from filenames. Previews are reduced copies; originals are not published."
+  "notice": "YOLO outlines. On the newer photo, real area = outlined area × the location factor Y. On the older photo every region was checked by eye. Previews are reduced copies; originals are not published."
 }

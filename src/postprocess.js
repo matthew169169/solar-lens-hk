@@ -10,7 +10,7 @@ export function iou(a, b) {
 // supported cutoff, so a box edge stays close to its outermost masked cell.
 const OUTSIDE = -20;
 
-// Contour the continuous logit field instead of a thresholded grid. Linear
+// Contour the continuous mask field instead of a thresholded grid. Linear
 // interpolation places each edge between cells, matching bilinear upsampling
 // followed by a cutoff. On the 8 traced HLY frames at 1,536 px this raised the
 // mean aerial IoU from 60.3% to 61.1% at a 0.35 box score, improved every frame
@@ -20,7 +20,8 @@ export function contourField(field, width, height, cutoff, scale) {
   return result.coordinates.map(poly => poly.map(ring => ring.map(([x, y]) => [x * scale, y * scale])));
 }
 
-export function decode(outputs, threshold = .35, maskThreshold = .5) {
+// Mask probability of any kept box, on the 160 × 160 prototype grid of one 640 px tile.
+export function decodeField(outputs, threshold = .35) {
   const detection = outputs.find(t => t.dims.length === 3);
   const proto = outputs.find(t => t.dims.length === 4);
   if (!detection || !proto) throw new Error('Expected YOLO segmentation outputs (detections and mask prototypes).');
@@ -41,10 +42,7 @@ export function decode(outputs, threshold = .35, maskThreshold = .5) {
   for (const box of boxes) { if (keep.every(k => iou(k, box) < .45)) keep.push(box); if (keep.length >= 300) break; }
   // Union of instance masks: keep the highest logit of any box covering a cell.
   const field = new Float32Array(mw * mh).fill(OUTSIDE);
-  const logit = Math.log(maskThreshold / (1 - maskThreshold));
-  let maxScore = 0;
   for (const box of keep) {
-    maxScore = Math.max(maxScore, box.score);
     const x1 = Math.max(0, Math.floor(box.x1 / 640 * mw)), x2 = Math.min(mw, Math.ceil(box.x2 / 640 * mw));
     const y1 = Math.max(0, Math.floor(box.y1 / 640 * mh)), y2 = Math.min(mh, Math.ceil(box.y2 / 640 * mh));
     for (let y = y1; y < y2; y++) for (let x = x1; x < x2; x++) {
@@ -54,23 +52,18 @@ export function decode(outputs, threshold = .35, maskThreshold = .5) {
       if (value > field[at]) field[at] = value;
     }
   }
-  return { polygons: keep.length ? contourField(field, mw, mh, logit, 640 / mw) : [], score: maxScore, rawInstances: keep.length };
+  for (let i = 0; i < field.length; i++) field[i] = 1 / (1 + Math.exp(-field[i]));
+  return { data: field, width: mw, height: mh, rawInstances: keep.length };
 }
 
-// FlightNet has one channel of half-resolution logits. The mask is already
-// semantic, so there are no boxes or confidence scores for individual roofs.
-export function decodeDrone(output, threshold) {
-  if (output?.dims?.join(',') !== '1,1,320,320' || output.data.length !== 320 * 320)
-    throw new Error('Unexpected drone segmentation output.');
-  if (!(threshold > 0 && threshold < 1)) throw new Error('Invalid mask threshold.');
-  const cutoff = Math.log(threshold / (1 - threshold));
-  return { polygons: contourField(output.data, 320, 320, cutoff, 2) };
+// Outline where the (averaged) mask probability crosses one half, in tile pixels.
+export function fieldPolygons({ data, width, height }) {
+  return data.some(v => v > .5) ? contourField(data, width, height, .5, 640 / width) : [];
 }
 
-// Test-time flips for the drone model: the tile as is, mirrored left-right,
-// top-bottom and both. Logits are unflipped and averaged before the cutoff.
-// On the 8 traced HLY frames this raised the cross-validated mean IoU of the
-// shipped v2 setup from 63.1% to 64.2%, improving 7 of 8 frames.
+// Test-time flips: the tile as is, mirrored left-right, top-bottom and both. Mask
+// probabilities are unflipped and averaged. On the 8 traced drone photos this raised
+// YOLO's mean IoU from 60.6% to 64.9% at 0.16 m per pixel (research/location-factor).
 export const FLIP_VIEWS = [[false, false], [true, false], [false, true], [true, true]];
 
 // Mirror every plane of a planar (CHW) array. A flip is its own inverse.
@@ -84,11 +77,11 @@ export function flipPlanes(data, planes, height, width, horizontal, vertical) {
   return out;
 }
 
-// Average logits from each flipped view after flipping them back.
+// Average fields from each flipped view after flipping them back.
 export function averageViews(views, height, width) {
   const sum = new Float32Array(height * width);
   for (const { data, horizontal, vertical } of views) {
-    if (data.length !== sum.length) throw new Error('Unexpected drone segmentation output.');
+    if (data.length !== sum.length) throw new Error('Unexpected segmentation output.');
     const back = flipPlanes(data, 1, height, width, horizontal, vertical);
     for (let i = 0; i < sum.length; i++) sum[i] += back[i];
   }
