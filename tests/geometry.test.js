@@ -7,15 +7,15 @@ test('net polygon area excludes holes', () => {
   assert.equal(polygonArea([...square.rings, [[1, 1], [3, 1], [3, 3], [1, 3], [1, 1]]]), 196);
 });
 test('tilted face area, estimated module count and manual override', () => {
-  const m = measure(square, meta, { tilt: 60, moduleArea: 2 });
+  const m = measure(square, { meta }, { tilt: 60, moduleArea: 2 });
   assert.ok(Math.abs(m.plan - 2) < 1e-8);
   assert.ok(Math.abs(m.face - 4) < 1e-8); assert.equal(m.count, 2); assert.equal(m.estimated, true);
-  assert.equal(measure({ ...square, count: 7 }, meta, { tilt: '', moduleArea: 2 }).count, 7);
+  assert.equal(measure({ ...square, count: 7 }, { meta }, { tilt: '', moduleArea: 2 }).count, 7);
 });
 test('unknown scale or tilt never becomes measured zero', () => {
-  assert.equal(measure(square, { ...meta, affine: null }, { tilt: 0, moduleArea: 2 }).plan, null);
-  assert.equal(measure(square, meta, { tilt: '', moduleArea: 2 }).face, null);
-  assert.equal(measure(square, meta, { tilt: '', moduleArea: 2 }).count, null);
+  assert.equal(measure(square, { meta: { ...meta, affine: null } }, { tilt: 0, moduleArea: 2 }).plan, null);
+  assert.equal(measure(square, { meta }, { tilt: '', moduleArea: 2 }).face, null);
+  assert.equal(measure(square, { meta }, { tilt: '', moduleArea: 2 }).count, null);
   assert.equal(summary({ meta, analyzed: false }, {}), null);
 });
 test('only included candidates count; an analyzed empty image is zero', () => {
@@ -48,14 +48,16 @@ test('a rotated footprint inside the same bounds and reversed pixel order cannot
 
 test('Web Mercator ground scale is consistent across scan planning and measured area', async () => {
   const {scanWorkload} = await import('../src/scan-plan.js');
+  // At 60 degrees north a Mercator metre is half a ground metre.
   const m = { ...meta,width:20,height:10,crs:'EPSG:3857',affine:[1,0,0,0,-1,8399742.889818] };
-  const settings = { tilt:0,moduleArea:2,gsd:1 };
+  const settings = { tilt:0,moduleArea:2 };
   const result = summary({meta:m,features:[square],analyzed:true},settings);
-  const scan = scanWorkload(m,settings);
-  assert.ok(Math.abs(scan.nativeGsd - .5) < 1e-6);
+  assert.ok(Math.abs(scanWorkload(m).nativeGsd - .5) < 1e-6);
+  assert.equal(scanWorkload(m).scale, 1, 'coarser than 0.15 m: never upsampled');
   assert.ok(Math.abs(result.plan - 50) < .001);
-  assert.equal(result.plan,measure(square,m,settings).plan);
-  assert.ok(Math.abs(scan.scale - 2) < 1e-6);
+  assert.equal(result.plan,measure(square,{meta:m},settings).plan);
+  const fine = scanWorkload({ ...m,affine:[.1,0,0,0,-.1,8399742.889818] });
+  assert.ok(Math.abs(fine.nativeGsd - .05) < 1e-6 && Math.abs(fine.scale - 3) < 1e-4);
 });
 
 test('summary totals preserve individual measurements on every supplied image', async () => {
@@ -67,12 +69,13 @@ test('summary totals preserve individual measurements on every supplied image', 
       for (const tilt of ['0','35','']) {
         const settings = { tilt,moduleArea:'2.2' };
         const active = image.features.filter(f => !f.excluded);
-        const data = active.map(f => measure(f,image.meta,settings));
+        const data = active.map(f => measure(f,image,settings));
         const total = key => data.some(m => m[key] == null) ? null : data.reduce((sum,m)=>sum + m[key],0);
         assert.deepEqual(summary(image,settings), {
           arrays:active.length, reviewed:active.filter(f => f.reviewed).length,
-          plan:total('plan'), face:total('face'), count:total('count'), estimated:data.some(m => m.estimated),
+          measured:total('measured'), y:image.meta.factor.y, plan:total('plan'), face:!active.length && tilt === '' ? null : total('face'), count:total('count'), estimated:data.some(m => m.estimated),
           coverage:100 * active.reduce((sum,f)=>sum + polygonArea(f.rings),0) / (image.meta.width * image.meta.height),
+          realCoverage:100 * active.reduce((sum,f)=>sum + polygonArea(f.rings) * (f.reviewed ? 1 : image.meta.factor.y),0) / (image.meta.width * image.meta.height),
         });
       }
     }

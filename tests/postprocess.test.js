@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decode, iou } from '../src/postprocess.js';
+import { decodeField, fieldPolygons, iou } from '../src/postprocess.js';
+const decode = (outputs, threshold) => { const f = decodeField(outputs, threshold); return { ...f, polygons: fieldPolygons(f) }; };
 import { polygonArea } from '../src/geometry.js';
 test('IoU handles duplicates and disjoint boxes', () => {
   const a = { x1: 0, y1: 0, x2: 10, y2: 10 };
@@ -18,7 +19,7 @@ test('YOLO masks reject low scores and NMS suppresses duplicates', () => {
 });
 test('Unsupported model outputs fail clearly', () => { assert.throws(() => decode([]), /Expected YOLO/); });
 
-test('interpolated YOLO edges follow the logit crossing and overlapping boxes merge', () => {
+test('interpolated YOLO edges follow the half-probability crossing and overlapping boxes merge', () => {
   // Two overlapping instances over a 16-cell prototype with a horizontal logit ramp.
   const n = 8, masks = 1, d = new Float32Array((4 + 1 + masks) * n), proto = new Float32Array(16 * 16);
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) proto[y * 16 + x] = x - 7.25; // crosses zero at cell 7.25
@@ -29,8 +30,9 @@ test('interpolated YOLO edges follow the logit crossing and overlapping boxes me
   assert.equal(r.polygons.length, 1);
   // Cell centres sit at (i + 0.5) × 40 px, so the zero crossing is at 7.75 × 40 = 310 px.
   const xs = r.polygons[0][0].map(p => p[0]);
-  assert.ok(Math.abs(Math.min(...xs) - 310) < 1e-6);
-  assert.ok(Math.abs(polygonArea(r.polygons[0]) - 330 * 640) < 40 * 40);
+  // Interpolating probabilities instead of logits moves it by under a tenth of a cell.
+  assert.ok(Math.abs(Math.min(...xs) - 310) < 4);
+  assert.ok(Math.abs(polygonArea(r.polygons[0]) - 330 * 640) < 2 * 40 * 40);
 });
 
 test('flipped views mirror each plane and average back to the original orientation', async () => {

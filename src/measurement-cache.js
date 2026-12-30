@@ -20,7 +20,7 @@ function memoizeImage(calculate) {
 export const summary = memoizeImage((image, settings) => {
   const measured = calculateSummary(image, settings);
   return measured && !image.features.length
-    ? { ...measured, count:null, plan:null, face:null, coverage:null } : measured;
+    ? { ...measured, count:null, plan:null, measured:null, face:null, coverage:null, realCoverage:null } : measured;
 });
 export const reviewedSummary = memoizeImage((image, settings) => calculateSummary(image && {
   ...image, features: image.features.filter(feature => feature.reviewed),

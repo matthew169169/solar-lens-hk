@@ -23,8 +23,8 @@ def main(data):
     field = json.loads((HERE / 'field-checks.json').read_text())['tmt_taipo_2026_11_16']
     size, area = field['group_size_m'], field['photo_area_m2']
     manual = {k: n * size[0] * size[1] / area for k, n in field['groups'].items()}
-    models = {'drone v1': tp.ROOT / 'public/models/hly-v1.onnx', 'drone v2': tp.ROOT / 'public/models/hly-v2.onnx',
-              'drone v3': tp.ROOT / 'public/models/hly-v3.onnx', 'drone v4': tp.ROOT / 'public/models/hly-v4.onnx'}
+    models = {'drone v1': HERE / 'models/hly-v1.onnx', 'drone v2': HERE / 'models/hly-v2.onnx',
+              'drone v3': HERE / 'models/hly-v3.onnx', 'drone v4': HERE / 'models/hly-v4.onnx'}
     # v2, v3 and v4 trained on these six photos
     rows = {k: {'groups': field['groups'][k], 'field_density': round(manual[k], 4)} for k in manual}
     for key in manual:

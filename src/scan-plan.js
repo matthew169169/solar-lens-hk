@@ -1,4 +1,5 @@
 import { centerPixelArea } from './geometry.js';
+import { MODEL } from './models.js';
 
 // Snapshot the exact images selected by the user. Detection never chooses a demo.
 export function planScan(images, active, scope = 'current') {
@@ -41,12 +42,12 @@ export function comparisonQuality(images) {
   };
 }
 
-export function scanWorkload(meta, settings, sourceScale = 1) {
+// YOLO sees every photo at 0.15 m per pixel, the resolution Y was trained at, and never upsampled.
+// Without a scale, plain photos use a 1,536 px long edge and TIFFs assume a 750 m survey tile.
+export function scanWorkload(meta, sourceScale = 1, name = '') {
   const area = centerPixelArea(meta);
   const nativeGsd = area > 0 ? Math.sqrt(area) : null;
-  // HLY was trained at 1536 × 864. Preserve the aspect ratio and never upsample a preview.
-  const requested = settings.detector === 'drone' ? Math.max(meta.width, meta.height) / 1536
-    : nativeGsd ? Number(settings.gsd) / nativeGsd : 1;
+  const requested = nativeGsd ? MODEL.workingGsd / nativeGsd : Math.max(meta.width, meta.height) / (/\.tiff?$/i.test(name) ? 5000 : 1536);
   const scale = Math.max(sourceScale, requested, 1);
   return { scale, nativeGsd, tiles: Math.ceil(meta.width / (512 * scale)) * Math.ceil(meta.height / (512 * scale)), workingGsdM: nativeGsd ? nativeGsd * scale : null };
 }

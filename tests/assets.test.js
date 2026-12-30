@@ -14,7 +14,9 @@ test('all eleven real study pairs and their preview assets are complete', () => 
       assert.equal(image.analyzed, true); assert.equal(image.run.reviewRequired, true);
       assert.ok(image.features.length < 50000);
       for (const f of image.features) {
-        assert.equal(f.count, null); assert.equal(f.reviewed, false);
+        assert.equal(f.count, null);
+        // Newer photos are raw YOLO results for Y. Older photos were checked region by region.
+        if (image === data.images[1]) assert.ok(!f.reviewed && !f.excluded); else if (f.reviewed) assert.match(f.note, /^Checked by eye/);
         for (const ring of f.rings) {
           assert.ok(ring.length >= 4); assert.deepEqual(ring[0], ring.at(-1));
           for (const [x, y] of ring) { assert.ok(Number.isFinite(x) && Number.isFinite(y)); assert.ok(x >= -.1 && y >= -.1 && x <= image.meta.width + .1 && y <= image.meta.height + .1); }
@@ -25,7 +27,8 @@ test('all eleven real study pairs and their preview assets are complete', () => 
     }
   }
 });
-test('packaged model checksum matches and fits a 25 MiB asset limit', () => {
+test('the site ships one detector, whose checksum matches and fits a 25 MiB asset limit', () => {
+  assert.deepEqual(fs.readdirSync('public/models').filter(n => n.endsWith('.onnx') && !n.startsWith('._')), ['solar.onnx']);
   const manifest = JSON.parse(fs.readFileSync('public/models/manifest.json'));
   const data = fs.readFileSync('public/models/solar.onnx');
   assert.equal(crypto.createHash('sha256').update(data).digest('hex'), manifest.sha256);

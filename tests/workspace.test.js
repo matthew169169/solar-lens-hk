@@ -65,7 +65,10 @@ test('invalid IDs, flags, geometry and settings cannot break imported inventorie
   invalid(p => p.images[0].features[0].rings[0][4] = [3, 3]);
   invalid(p => p.settings = { tilt: 'unknown text' });
   invalid(p => p.images[0].meta.affine = [0, 0, 0, 0, 0, 0]);
-  assert.equal(normalizeSettings({ gsd: 0.1, tilt: '' }).gsd, '.10');
+  invalid(p => p.images[0].meta.factor = { location: 'taipo', y: 0, source: 'trained' });
+  invalid(p => p.images[0].meta.factor = { location: 'taipo', y: '1', source: 'trained' });
+  // Settings saved by earlier versions (detector, threshold, resolution) load and are dropped.
+  assert.deepEqual(normalizeSettings({ detector: 'drone', threshold: '.5', gsd: .1, tilt: '' }), { tilt: '', moduleArea: '2.2' });
 });
 test('restoration strips JSON runtime fields and never treats a preview as an original', () => {
   const im = { ...image(), read: 'invalid reader', dispose: 'invalid cleanup', meta: { ...image().meta, original: true } };
@@ -95,8 +98,8 @@ test('portrait previews and workload estimates never invent finer source detail'
   assert.deepEqual(previewDimensions(500, 100000), { width: 7, height: 1400 });
   assert.deepEqual(previewDimensions(100, 100), { width: 100, height: 100 });
   const im = image();
-  assert.equal(scanWorkload(im.meta, settings, 10).workingGsdM, 1);
-  assert.equal(scanWorkload({ ...im.meta, width: 1280, height: 1280 }, settings).tiles, 9);
+  assert.equal(scanWorkload(im.meta, 10).workingGsdM, 1);
+  assert.equal(scanWorkload({ ...im.meta, width: 1280, height: 1280 }).tiles, 4);
 });
 test('comparison checks distinguish reversed dates, mismatched detail and unknown metadata', () => {
   const a = { date: '2025-01-01', run: { workingGsdM: .1 } }, b = { date: '2017', run: { workingGsdM: .4 } };

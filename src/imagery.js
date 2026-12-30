@@ -1,8 +1,11 @@
 import { captureDate } from './photo-date.js';
 import proj4 from 'proj4';
 import { rasterBands } from './raster-bands.js';
+import { areaAverage, averageBands } from './area-average.js';
 import { previewWindow, previewDimensions } from './scan-plan.js';
-import { readDroneMetadata, applyDroneScale } from './drone-scale.js';
+import { readDroneMetadata, readGps } from './drone-scale.js';
+import { nearestLocation, withLocation, OTHER } from './factor.js';
+import { location } from './geometry.js';
 import { skyShare, looksOblique } from './batch-data.js';
 
 const previewReaders = new WeakMap();
@@ -26,14 +29,36 @@ export function imageDataCanvas(data, w, h) {
   for (let i = 0; i < w * h; i++) { rgba[i * 4] = data[i * 3]; rgba[i * 4 + 1] = data[i * 3 + 1]; rgba[i * 4 + 2] = data[i * 3 + 2]; rgba[i * 4 + 3] = 255; }
   ctx.putImageData(new ImageData(rgba, w, h), 0, 0); return c;
 }
+// Read a window for detection, reduced by area averaging. native(x0, y0, x1, y1) returns interleaved source pixels.
+async function readAveraged(native, source, window, width, height) {
+  const c = canvas(width, height), ctx = c.getContext('2d'), [x0, , x1] = window, bands = averageBands(window, height);
+  const left = Math.max(0, Math.floor(x0)), right = Math.min(source.width, Math.ceil(x1));
+  for (const { y, height: rows, top, bottom } of bands) {
+    const first = Math.max(0, Math.floor(top)), last = Math.min(source.height, Math.ceil(bottom)), w = right - left, h = last - first;
+    const data = await native(left, first, right, last);
+    ctx.putImageData(new ImageData(areaAverage(data, w, h, data.length / (w * h), [x0 - left, top - first, x1 - left, bottom - first], width, rows), width, rows), 0, y);
+    if (bands.length > 1) await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return c;
+}
+const shrinks = (window, width) => (window[2] - window[0]) / width > 1.001;
+function bitmapPixels(bitmap) {
+  return (x0, y0, x1, y1) => {
+    const c = canvas(x1 - x0, y1 - y0), ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bitmap, -x0, -y0);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    c.width = 0; c.height = 0; return data;
+  };
+}
 function crsDefinition(code) {
   if (proj4.defs(`EPSG:${code}`)) return `EPSG:${code}`;
   if (code >= 32601 && code <= 32660) proj4.defs(`EPSG:${code}`, `+proj=utm +zone=${code - 32600} +datum=WGS84 +units=m +no_defs`);
   if (code >= 32701 && code <= 32760) proj4.defs(`EPSG:${code}`, `+proj=utm +zone=${code - 32700} +south +datum=WGS84 +units=m +no_defs`);
   return `EPSG:${code}`;
 }
-// takeoff: the drone take-off point's height above the roofs (m), used for the approximate drone scale.
-export async function openImage(file, { onProgress = () => {}, takeoff = 0 } = {}) {
+// The photo's position picks its location, which sets the factor Y and the drone take-off height.
+// place: use this location instead of the position.
+export async function openImage(file, { onProgress = () => {}, place = null } = {}) {
   onProgress(.02);
   let previewing = true;
   const isTiff = /\.tiff?$/i.test(file.name) || file.type.includes('tiff');
@@ -53,6 +78,7 @@ export async function openImage(file, { onProgress = () => {}, takeoff = 0 } = {
     const metric = !!(crs && (code === 2326 || code === 3857 || (code >= 32601 && code <= 32760) || keys?.ProjLinearUnitsGeoKey === 9001));
     meta = { width: im.getWidth(), height: im.getHeight(), affine, crs, metric, georefSource: affine && crs ? 'embedded GeoTIFF' : 'missing', original: true };
     read = async (window, width, height) => {
+      if (!previewing && shrinks(window, width)) return readAveraged((x0, y0, x1, y1) => im.readRGB({ window: [x0, y0, x1, y1], interleave: true }), meta, window, width, height);
       const c = canvas(width, height), ctx = c.getContext('2d');
       const bands = rasterBands(window, width, height);
       for (const [index, band] of bands.entries()) {
@@ -75,7 +101,9 @@ export async function openImage(file, { onProgress = () => {}, takeoff = 0 } = {
     dispose = () => bitmap.close();
     meta = { width: bitmap.width, height: bitmap.height, affine: null, crs: null, metric: false, georefSource: 'missing', original: true };
     read = async (window, width, height) => {
-      const c = canvas(width, height); c.getContext('2d').drawImage(bitmap, window[0], window[1], window[2] - window[0], window[3] - window[1], 0, 0, width, height); return c;
+      if (!previewing && shrinks(window, width)) return readAveraged(bitmapPixels(bitmap), bitmap, window, width, height);
+      const c = canvas(width, height), ctx = c.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bitmap, window[0], window[1], window[2] - window[0], window[3] - window[1], 0, 0, width, height); return c;
     };
   }
   try {
@@ -88,8 +116,11 @@ export async function openImage(file, { onProgress = () => {}, takeoff = 0 } = {
       // Photos that look oblique (sky across the top) get no scale: one number cannot measure them.
       const top = preview.getContext('2d').getImageData(0, 0, width, Math.max(1, Math.round(height * .12)));
       const sky = skyShare(top.data, width, Math.max(1, Math.round(height * .12)) / .12);
-      meta = applyDroneScale({ ...meta, drone }, takeoff, { oblique: looksOblique(sky) });
+      meta = { ...meta, drone: { ...drone, oblique: looksOblique(sky) } };
     }
+    const gps = isTiff ? null : readGps(head), centre = isTiff ? location(meta, [meta.width / 2, meta.height / 2]) : null;
+    const found = gps ? nearestLocation(gps.lat, gps.lon) : centre ? nearestLocation(centre[1], centre[0]) : null;
+    meta = withLocation(meta, place || found?.id || OTHER.id);
     previewing = false; onProgress(1);
     return { name: file.name, sizeBytes: file.size, sampleFingerprint: await fingerprintSample(file), previewSize: { width, height }, date: date || (file.name.match(/(?:19|20)\d{2}/) || [''])[0], meta, read, dispose, preview: preview.toDataURL('image/jpeg', .88), features: [], analyzed: false };
   } catch (error) { dispose?.(); throw error; }
@@ -112,7 +143,9 @@ export async function prepareDetectionImage(image) {
   }
   const preview = await cached.promise;
   return { ...image, sourceScale: Math.max(image.meta.width / preview.width, image.meta.height / preview.height, 1), detectionSource: 'reduced preview', read: async (window, width, height) => {
-    const w = previewWindow(window, image.meta, preview), result = canvas(width, height);
+    const w = previewWindow(window, image.meta, preview);
+    if (shrinks(w, width)) return readAveraged(bitmapPixels(preview.bitmap), preview.bitmap, w, width, height);
+    const result = canvas(width, height);
     result.getContext('2d').drawImage(preview.bitmap, w[0], w[1], w[2] - w[0], w[3] - w[1], 0, 0, width, height);
     return result;
   } };

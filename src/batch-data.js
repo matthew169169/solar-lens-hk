@@ -1,4 +1,5 @@
 import { csvCell, polygonArea } from './geometry.js';
+import { locationById } from './factor.js';
 
 // Share of the top 12% of a photo that looks like sky: blue-dominant and bright,
 // or bright and nearly neutral (cloud). On the 68 TMT/Tai Po and 114 HLY frames,
@@ -36,6 +37,13 @@ export function sortRows(rows, order) {
   return sorted.map(item => item.row);
 }
 
+// Real area and measured area of the scanned photos that have a scale.
+export function batchArea(rows) {
+  const sized = rows.filter(row => row.status === 'scanned' && Number.isFinite(row.plan));
+  const sum = key => sized.reduce((n, row) => n + row[key], 0);
+  return { photos: sized.length, real: sized.length ? sum('plan') : null, measured: sized.length ? sum('measured') : null };
+}
+
 export function batchTotals(rows) {
   const scanned = rows.filter(row => row.status === 'scanned');
   const mean = scanned.length ? scanned.reduce((sum, row) => sum + row.coverage, 0) / scanned.length : null;
@@ -44,19 +52,18 @@ export function batchTotals(rows) {
 }
 
 export function batchCsv(rows, field = {}) {
-  const header = ['photo', 'capture_date', 'width_px', 'height_px', 'status', 'sky_share_top', 'regions', 'coverage_pct', 'plan_area_m2', 'model', 'threshold', 'working_gsd_m', 'elapsed_s', 'note', 'field_groups', 'field_density_pct', 'drone_takeoff_m', 'metres_per_pixel'];
+  const header = ['photo', 'capture_date', 'width_px', 'height_px', 'status', 'sky_share_top', 'regions', 'coverage_pct', 'image_area_m2', 'location', 'factor_y', 'real_area_m2', 'model', 'working_gsd_m', 'elapsed_s', 'note', 'field_groups', 'field_density_pct', 'drone_takeoff_m', 'metres_per_pixel'];
   const round = (n, d) => Number.isFinite(n) ? +n.toFixed(d) : null;
   const lines = rows.map(row => [row.name, row.date, row.width, row.height, row.status, round(row.sky, 3), row.status === 'scanned' ? row.regions : null,
-    round(row.coverage, 4), round(row.plan, 2), row.run?.model, row.run?.confidenceThreshold, row.run?.workingGsdM, row.run?.elapsedSeconds, row.note || '',
+    round(row.coverage, 4), round(row.measured, 2), locationById(row.meta?.factor?.location)?.title, row.meta?.factor?.y, round(row.plan, 2), row.run?.model, round(row.run?.workingGsdM, 4), row.run?.elapsedSeconds, row.note || '',
     Number.isFinite(row.fieldGroups) ? row.fieldGroups : null, round(100 * fieldDensity(row.fieldGroups, field.groupSize, field.photoArea), 3),
-    Number.isFinite(row.gsd) ? row.takeoff : null, round(row.gsd, 5)]);
+    row.meta?.drone?.scaled ? row.meta.drone.takeoff : null, round(row.gsd, 5)]);
   return [header, ...lines].map(line => line.map(csvCell).join(',')).join('\r\n');
 }
 
 // The field-sheet method: count roof groups with panels in a photo, multiply by an
 // assumed group size, and divide by the photo's ground area. A model's coverage
-// (solar pixels ÷ photo pixels) estimates the same ratio without needing a scale.
-// On six 16 Nov frames, v1 regions matched field groups within 5% (research/hly/field_check.py).
+// (solar pixels ÷ photo pixels, times Y) estimates the same ratio without needing a scale.
 export function fieldDensity(groups, groupSize, photoArea) {
   const [w, h] = groupSize || [];
   if (!Number.isFinite(groups) || groups < 0 || !(w > 0) || !(h > 0) || !(photoArea > 0)) return null;
@@ -74,14 +81,15 @@ function correlation(xs, ys) {
 
 // Mean model density over scanned photos, and the comparison with any field counts.
 export function fieldSummary(rows, { groupSize, photoArea } = {}) {
+  const share = r => (r.realCoverage ?? r.coverage) / 100; // coverage with the location factor Y applied
   const scanned = rows.filter(r => r.status === 'scanned' && Number.isFinite(r.coverage));
   const checked = scanned.filter(r => Number.isFinite(r.fieldGroups))
-    .map(r => ({ model: r.coverage / 100, field: fieldDensity(r.fieldGroups, groupSize, photoArea), regions: r.regions, groups: r.fieldGroups }))
+    .map(r => ({ model: share(r), field: fieldDensity(r.fieldGroups, groupSize, photoArea), regions: r.regions, groups: r.fieldGroups }))
     .filter(r => r.field != null);
   const groups = checked.reduce((n, r) => n + r.groups, 0);
   return {
     photos: scanned.length,
-    modelDensity: average(scanned.map(r => r.coverage / 100)),
+    modelDensity: average(scanned.map(share)),
     checked: checked.length,
     fieldDensity: average(checked.map(r => r.field)),
     checkedModelDensity: average(checked.map(r => r.model)),

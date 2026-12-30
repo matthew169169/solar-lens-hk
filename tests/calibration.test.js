@@ -10,7 +10,7 @@ const settings = { tilt: '0', moduleArea: '2' };
 
 test('scale-only calibration measures area without inventing coordinates', () => {
   const meta = calibrate(image, { mode: 'scale', gsd: '.1' });
-  assert.ok(Math.abs(measure(area, meta, settings).plan - 2) < 1e-9);
+  assert.ok(Math.abs(measure(area, { meta }, settings).plan - 2) < 1e-9);
   assert.equal(location(meta, [0, 0]), null);
   assert.throws(() => calibrate(image, { mode: 'scale', gsd: '' }));
   assert.throws(() => calibrate(image, { mode: 'EPSG:2326', gsd: '.1', east: '', north: '' }));
@@ -32,7 +32,7 @@ test('UTM codes restored without prior calibration work in both hemispheres', ()
 test('per-area assumptions override study settings and mixed tilts sum correctly', () => {
   const meta = calibrate(image, { mode: 'scale', gsd: '.1' });
   const tilted = { ...area, tilt: 60, moduleArea: 1, note: 'verified installation' };
-  const m = measure(tilted, meta, settings);
+  const m = measure(tilted, { meta }, settings);
   assert.ok(Math.abs(m.face - 4) < 1e-9);
   assert.equal(m.count, 4);
   const total = summary({ meta, analyzed: true, features: [area, tilted] }, settings);
@@ -58,7 +58,5 @@ test('settings errors name the field and its allowed range', async () => {
   const { normalizeSettings } = await import('../src/project-data.js');
   assert.throws(() => normalizeSettings({ tilt: '120' }), /Panel tilt must be between 0 and 80 degrees/);
   assert.throws(() => normalizeSettings({ moduleArea: '0' }), /Module area must be between 0\.1 and 20 m²/);
-  assert.throws(() => normalizeSettings({ threshold: '2' }), /Detection threshold must be between 0\.10 and 0\.95/);
-  assert.throws(() => normalizeSettings({ gsd: '.2' }), /Working resolution must be 0\.06, 0\.10 or 0\.15/);
   assert.equal(normalizeSettings({ tilt: '' }).tilt, '');
 });

@@ -23,7 +23,6 @@
 @media(max-width:620px){.sidebar nav{width:100%;justify-content:space-between;gap:2px}.sidebar .nav-button{flex:1;height:38px}}
 .scan-controls > label { min-width: 0; }
 .scan-controls select { width: 100%; }
-#flight-link { color: var(--green); font-weight: 600; }
 
 /* v2.6 review: clearer scan status, falling values and noise hints */
 .metric-change.decrease{color:#b0583f}
@@ -52,3 +51,9 @@ td small.small-region{color:#a4673b;font-weight:500}
 @media(max-width:620px) { #run-detection { white-space:normal; } }
 
 .drone-info{font-size:12px;line-height:1.7;color:#5f7d48;background:#f0f6e7;border:1px solid #dfe9d1;border-radius:8px;padding:12px 14px;margin:16px 0 0}.drone-calibrate{border:1px solid #e3ebd8;border-radius:9px;padding:14px 16px;margin:6px 0 14px}.drone-calibrate>strong{font-size:12px;font-weight:600;color:#6a8a4f}.drone-calibrate .field-label{margin:12px 0}.drone-result{font-size:13px;font-weight:600;color:#3f6a35;margin:8px 0 12px}
+
+.equation .metric-card{position:relative}.equation .metric-card.result{background:var(--dark);color:#f3f5ec}.equation .metric-card.result .metric-top,.equation .metric-card.result .metric-compare{color:#b9cdbb}.equation .metric-card.result .metric-value,.equation .metric-card.result .metric-value small{color:#f3f5ec}
+.equation .sign{position:absolute;left:-15px;top:50%;z-index:2;display:grid;place-items:center;width:24px;height:24px;margin-top:-12px;border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--green);font-size:15px;font-weight:600}
+.factor-note{margin:-14px 0 24px;padding:11px 14px;border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:10px;background:#fbfcf8;color:#5d6b55;font-size:12px;line-height:1.6}
+.known-panel{border:1px solid #e3ebd8;border-radius:9px;padding:14px 16px;margin:16px 0}.known-panel>strong{font-size:12px;font-weight:600;color:#5f7d48}.known-panel .field-label{margin:12px 0}.known-list{list-style:none;margin:12px 0 0;padding:0;font-size:12px;color:#5f7d48}.known-list li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid #e9efe0}.known-list button{color:#a56a4c}
+@media(max-width:1100px){.equation .sign{display:none}}

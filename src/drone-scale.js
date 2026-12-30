@@ -31,7 +31,14 @@ export function readDroneMetadata(buffer) {
   };
 }
 
+// Camera position, used once to pick the location and its factor Y. It is never stored or exported.
+export function readGps(buffer) {
+  const gps = readExif(new DataView(buffer))?.gps;
+  return gps && Math.abs(gps.lat) <= 90 && Math.abs(gps.lon) <= 180 && (gps.lat || gps.lon) ? gps : null;
+}
+
 function readExif(view) {
+  if (view.byteLength < 4 || view.getUint16(0) !== 0xffd8) return null;
   for (let at = 2; at + 4 <= view.byteLength;) {
     const marker = view.getUint16(at);
     if (marker === 0xffda || marker === 0xffd9 || marker < 0xff00) return null;
@@ -53,15 +60,18 @@ function readExif(view) {
           if (type === 3 && n === 1) value = u16(p + 8);
           else if (type === 4 && n === 1) value = u32(p + 8);
           else if (type === 5 && n === 1) { const o = start + u32(p + 8); if (o + 8 <= end) value = u32(o) / (u32(o + 4) || NaN); }
+          else if (type === 5 && n === 3) { const o = start + u32(p + 8); if (o + 24 <= end) value = [0, 8, 16].reduce((sum, i) => sum + u32(o + i) / (u32(o + i + 4) || NaN) / 60 ** (i / 8), 0); }
           else if (type === 2) { const o = n <= 4 ? p + 8 : start + u32(p + 8); if (o + n <= end) value = new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset + o, n)).replace(/\0.*$/s, '').trim(); }
           out.set(u16(p), value);
         }
         return out;
       };
       const ifd0 = entries(u32(start + 4)), sub = ifd0.get(0x8769) ? entries(ifd0.get(0x8769)) : new Map();
+      const g = ifd0.get(0x8825) ? entries(ifd0.get(0x8825)) : new Map(), sign = (ref, minus) => String(ref).toUpperCase() === minus ? -1 : 1;
+      const lat = sign(g.get(1), 'S') * g.get(2), lon = sign(g.get(3), 'W') * g.get(4);
       const positive = v => Number.isFinite(v) && v > 0 ? v : null;
       return { make: ifd0.get(0x010f), model: ifd0.get(0x0110), focalMm: positive(sub.get(0x920a)), focal35: positive(sub.get(0xa405)),
-        width: positive(sub.get(0xa002)), height: positive(sub.get(0xa003)) };
+        width: positive(sub.get(0xa002)), height: positive(sub.get(0xa003)), gps: Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null };
     }
     at = end;
   }
@@ -112,13 +122,3 @@ export function lastTakeoff() {
   try { const v = globalThis.localStorage?.getItem(TAKEOFF_KEY); return v == null ? 0 : checkTakeoff(Number(v)); } catch { return 0; }
 }
 export function rememberTakeoff(value) { try { globalThis.localStorage?.setItem(TAKEOFF_KEY, String(checkTakeoff(value))); } catch {} }
-
-// Batch rows keep coverage and the photo's drone fields, so a new take-off height rescales
-// every row without rescanning: panel area = coverage × photo pixels × (metres per pixel)².
-export function droneRowArea(row, takeoff) {
-  if (!row.drone || row.status !== 'scanned' || !sameFrame(row.drone, row.width, row.height)) return { gsd: null, plan: null, footprint: null };
-  const gsd = droneGsd(row.drone, row.width, takeoff);
-  if (gsd == null) return { gsd: null, plan: null, footprint: null };
-  const footprint = gsd * gsd * row.width * row.height;
-  return { gsd, footprint, plan: row.coverage / 100 * footprint };
-}

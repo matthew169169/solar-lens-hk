@@ -1,8 +1,8 @@
 # Solar Lens HK roadmap
 
-20 December 2026 · updated through the [v2.10 training audit](releases/v2.10.md)
+31 December 2026 · updated for [v3.0](releases/v3.0.md)
 
-Solar Lens finds and measures candidate panels in Hong Kong photos. Batch scanning and reviewed-label exports are available. The two-flight audit verifies what reached training. Remaining priorities include independently traced test images and calibrated drone measurements. Version 2.9 addressed empty survey scans and 2.10 updated model validation and training safeguards.
+Solar Lens finds and measures solar panels in Hong Kong photos. Since v3.0 one YOLO model scans every photo and each place has one trained factor Y that turns outlined area into real panel area. The main gaps are ground truth from outside this project, a stronger Wan Chai, and Y for more places and dates.
 
 ## Principles
 
@@ -37,20 +37,22 @@ All four items shipped in [v2.7](releases/v2.7.md). The drone model passed its r
 | Field-count validation · **done in v2.12** | Compare densities and region counts with the TMT/Tai Po field sheet (six frames, 260 groups) | The sheet's photo area (32,500 m²) is about 20% below the measured footprint |
 | Independent drone test set | Trace 4–6 frames from a site that never enters training. Lock them before any tuning | Labelling time |
 
-## Phase 3 · Speed and maintainability (v3.0)
+## Phase 3 · Speed and maintainability (partly shipped in v3.0)
 
 | Item | Approach |
 | --- | --- |
-| WebGPU inference | Try the ONNX Runtime WebGPU provider first and fall back to WASM. Benchmark the HAECO sample and a 4000 × 2250 drone frame |
+| WebGPU inference · **done in v3.0** | The graphics card is tried first, with WASM as the fallback. A 4,000 × 2,250 drone photo takes 2–6 s, against about 40 s on WASM |
 | Split `main.js` | Move review, library, map and export into modules with their own tests. No behaviour change |
-| Browser checks without Playwright | Make the `tests/*.browser.cjs` smoke tests runnable in CI, or keep a documented manual checklist |
+| Browser checks without Playwright · **done in v3.0** | `tests/scan.browser.mjs` scans real photos in the installed Chrome. `tests/solar.browser.cjs` still needs Playwright |
 | CI | Enable `docs/ci.yml.example` once a token with workflow scope is available |
 
 ## Phase 4 · Research
 
 - Module-level counting by detecting the panel grid inside each region, instead of area ÷ module size.
 - Change detection across survey years with registered footprints.
-- A larger, multi-site drone model once 3 or more flights have traced or reviewed labels.
+- Y for more places, and a second date per place to see how much it drifts.
+- Panel area confirmed on the ground, or from installation records, for a few roofs per place. This is the only way to test Y independently.
+- A better detector for dense city blocks: at Wan Chai only 30% of the outlined area is solar.
 
 ## Decisions needed
 
@@ -69,3 +71,7 @@ At the user's request the drone detector is HLY v4, trained on the same 160 phot
 ### v2.15
 
 Drone photos get approximate panel area from flight height, camera and an adjustable take-off height, calibrated against climb sequences, tennis courts and the 2026 survey. Next: an orthorectified mosaic per flight would remove the remaining error from slopes and tall buildings. See the [v2.15 notes](releases/v2.15.md).
+
+### v3.0
+
+At the user's request the project's own drone models are retired. YOLO scans every photo, and each of the 11 places has one factor Y trained on about 3,000 reviewed regions and 160 drone photos. See the [v3.0 notes](releases/v3.0.md) and the [study](../research/location-factor/README.md).
