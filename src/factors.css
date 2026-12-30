@@ -8,11 +8,11 @@
 .factor-card { margin-top: 18px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 15px; background: #fff; }
 .factor-card h3 { margin: 6px 0 4px; font-size: 18px; }
 .factor-card p { max-width: 760px; margin: 0 0 12px; color: #566c5c; line-height: 1.65; }
-.factor-row { display: grid; grid-template-columns: 170px minmax(160px, 1fr) 74px 200px 92px; gap: 16px; align-items: center; min-height: 40px; border-top: 1px solid #edf1e8; font-variant-numeric: tabular-nums; }
+.factor-row { display: grid; grid-template-columns: 170px minmax(140px, 1fr) 60px 200px 84px 84px; gap: 16px; align-items: center; min-height: 40px; border-top: 1px solid #edf1e8; font-variant-numeric: tabular-nums; }
 .factor-row.head { min-height: 30px; border: 0; color: var(--muted); font-size: 11px; }
 .factor-row strong { font-weight: 600; }
 .factor-row .y { font: 600 16px Manrope, sans-serif; }
-.factor-row .sum { color: #566c5c; font-size: 12px; }
+.factor-row .sum, .factor-row .err { color: #566c5c; font-size: 12px; }
 .factor-row button { justify-self: end; }
 .factor-track { position: relative; height: 26px; }
 .factor-track i { position: absolute; top: 0; bottom: 0; left: var(--one); border-left: 1px dashed #b8c6b6; }
@@ -22,6 +22,10 @@
 .factor-scale { position: relative; height: 16px; color: var(--muted); font-size: 11px; }
 .factor-scale span { position: absolute; transform: translateX(-50%); }
 .factor-tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: #f3ead8; color: #8a6420; font-size: 10px; font-weight: 600; }
-.factor-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; }
+.factor-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 18px; }
 .factor-notes article { margin-top: 18px; }
-@media (max-width: 1000px) { .factor-hero { grid-template-columns: 1fr; } .formula { white-space: normal; } .factor-row { grid-template-columns: 1fr 74px 92px; } .factor-row .factor-track, .factor-row .sum, .factor-row .factor-scale { display: none; } }
+@media (max-width: 1000px) { .factor-hero { grid-template-columns: 1fr; } .formula { white-space: normal; } .factor-row { grid-template-columns: 1fr 74px 92px; } .factor-row .factor-track, .factor-row .sum, .factor-row .err, .factor-row .factor-scale { display: none; } }
+.factor-size { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0 0; }
+.factor-size label { display: grid; gap: 6px; color: #566c5c; font-size: 12px; }
+.factor-size input { width: 110px; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; font: inherit; font-size: 14px; }
+#panel-message { min-height: 20px; margin: 10px 0 0; }

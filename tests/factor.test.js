@@ -2,14 +2,14 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LOCATIONS, OTHER, KNOWN_PANEL, nearestLocation, yFromKnown, checkY, factorOf, setCustomY, customY, withLocation,
-  photoFactor, usesFactor, validFactor, datedWarning } from '../src/factor.js';
+  photoFactor, currentFactor, panelSize, setPanelSize, placeY, placeRange, validFactor, datedWarning } from '../src/factor.js';
 import { MODEL } from '../src/models.js';
 import { measure, summary } from '../src/geometry.js';
 import { batchArea, batchCsv } from '../src/batch-data.js';
 import { validateProject } from '../src/project-data.js';
 
 const memory = new Map();
-globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, String(v)) };
+globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, String(v)), removeItem: k => memory.delete(k) };
 beforeEach(() => memory.clear());
 
 const read = name => JSON.parse(readFileSync('public/' + name));
@@ -19,10 +19,56 @@ const square = (id, extra) => ({ id, rings: [[[0, 0], [10, 0], [10, 10], [0, 10]
 const photo = (features, extra = {}) => ({ name: 'a.jpg', analyzed: true, meta: withLocation(meta, 'honglokyuen'), run, features, ...extra });
 const settings = { tilt: '0', moduleArea: '2' };
 
-test('each of the eleven supplied places has one trained Y inside its own range', () => {
+test('every supplied station has a Y trained on known panels ÷ outlined area', () => {
   const ids = read('demo/manifest.json').pairs.map(p => p.id);
   assert.deepEqual(LOCATIONS.map(l => l.id).sort(), [...ids].sort());
-  for (const l of [...LOCATIONS, OTHER]) assert.ok(l.low <= l.y && l.y <= l.high && l.y > .05, l.id);
+  for (const l of LOCATIONS) {
+    const sources = l.train.map(([panels, arrays, outlined]) => (panels * 104 + arrays) / outlined);
+    const y = sources.length === 2 ? Math.sqrt(sources[0] * sources[1]) : sources[0];
+    assert.ok(Math.abs(factorOf(l.id).y - y) <= .0051, `${l.id}: ${factorOf(l.id).y} ${y}`);
+    const [low, high] = placeRange(l);
+    assert.ok(low < placeY(l) && placeY(l) < high, l.id);
+    assert.ok(l.error > 0 && l.error < 1 && l.train[0][2] > 1000, l.id);
+  }
+  // Another place uses the median of the ten stations that are not weak.
+  const ys = LOCATIONS.filter(l => !l.weak).map(placeY).sort((a, b) => a - b);
+  assert.equal(ys.length, 10);
+  assert.ok(Math.abs(factorOf('other').y - (ys[4] + ys[5]) / 2) <= .011);
+});
+
+test('a panel that is 1 m² in the image and 13 × 8 m in reality gives Y = 104 and scales the whole sum', () => {
+  const y = yFromKnown([{ width: 13, length: 8, measured: 1 }]);
+  assert.equal(y, 104);
+  setCustomY('honglokyuen', y);
+  assert.equal(summary(photo([square('A1'), square('A2')]), settings).plan, 20800);
+});
+
+test('changing the real panel size retrains every built-in Y but not a personal one', () => {
+  const before = factorOf('taipo').y, hangar = factorOf('haeco').y;
+  setCustomY('yl', 3);
+  setPanelSize(6, 6);
+  assert.deepEqual(panelSize(), [6, 6]);
+  // Fairview Park: 222 panels and 680 m² of continuous arrays over 13,646 m² outlined.
+  assert.equal(factorOf('fairviewpark').y, Math.round((222 * 36 + 680) / 13646 * 100) / 100);
+  assert.equal(factorOf('yl').y, 3);
+  assert.ok(factorOf('taipo').y < before / 2);
+  assert.ok(factorOf('haeco').y > hangar * .95, 'continuous arrays keep their own size');
+  setPanelSize('13', '8');
+  assert.equal(factorOf('taipo').y, before);
+  for (const bad of [[0, 8], [13, ''], ['x', 8], [13, 900]]) assert.throws(() => setPanelSize(...bad), /width and length/);
+  memory.set('solar-lens-panel-size', '[13,null]');
+  assert.deepEqual(panelSize(), KNOWN_PANEL);
+});
+
+test('saved photos follow the current built-in Y but keep a Y the user chose', () => {
+  const saved = photo([square('A1')], { meta: { ...meta, factor: { location: 'taipo', y: 1, source: 'trained' } } });
+  assert.equal(currentFactor(saved).meta.factor.y, factorOf('taipo').y);
+  assert.equal(saved.meta.factor.y, 1, 'the original record is not changed in place');
+  const own = { ...saved, meta: { ...meta, factor: { location: 'taipo', y: 1.4, source: 'yours' } } };
+  assert.equal(currentFactor(own), own);
+  const fresh = currentFactor(saved);
+  assert.equal(currentFactor(fresh), fresh);
+  assert.equal(currentFactor(null), null);
 });
 
 test('real area = Y × the sum of outlined area in the photo', () => {
@@ -33,20 +79,12 @@ test('real area = Y × the sum of outlined area in the photo', () => {
   assert.ok(Math.abs(s.realCoverage - 2 * y) < 1e-9);
 });
 
-test('regions a person checked or traced count at their own size, not × Y', () => {
+test('Y is a scale, so reviewed and hand-traced areas are multiplied too', () => {
   const y = factorOf('honglokyuen').y;
   const image = photo([square('A1'), square('A2', { reviewed: true }), square('M1', { method: 'Manual outline' })]);
-  assert.ok(Math.abs(summary(image, settings).plan - (100 * y + 200)) < 1e-9);
-  assert.equal(measure(image.features[1], image, settings).plan, 100);
-});
-
-test('scans from another detector or an earlier version keep their measured area until rescanned', () => {
-  for (const old of [{ model: 'solar-lens/hly-v4' }, { ...run, testTimeFlips: 1 }, { ...run, confidenceThreshold: .5 }]) {
-    const image = photo([square('A1')], { run: old });
-    assert.equal(usesFactor(image), false);
-    assert.equal(photoFactor(image), 1);
-    assert.equal(summary(image, settings).plan, 100);
-  }
+  assert.ok(Math.abs(summary(image, settings).plan - 300 * y) < 1e-9);
+  assert.ok(Math.abs(measure(image.features[1], image, settings).plan - 100 * y) < 1e-9);
+  assert.equal(photoFactor({ meta }), 1, 'no location, no scaling');
 });
 
 test('a known 13 × 8 m panel trains Y as real area over outlined area', () => {
@@ -68,7 +106,7 @@ test('a Y the user trains replaces the built-in one for that place only, and can
   setCustomY('taipo', null);
   assert.equal(customY('taipo'), null);
   assert.equal(factorOf('taipo').y, builtIn);
-  for (const y of ['', null, 0, -1, 21, NaN]) assert.throws(() => checkY(y), /between 0\.05 and 20/);
+  for (const y of ['', null, 0, -1, 1e6, NaN]) assert.throws(() => checkY(y), /between 0\.01 and 100,000/);
   memory.set('solar-lens-location-y', '{"taipo":"9"'); // damaged storage falls back to the trained value
   assert.equal(factorOf('taipo').y, builtIn);
 });
@@ -98,18 +136,15 @@ test('photos much older than the training photo carry a warning until reviewed',
   assert.equal(datedWarning({ ...image, features: [square('A1', { reviewed: true })] }), '');
 });
 
-test('supplied newer photos × Y land inside the reviewed range for their place', () => {
+test('supplied newer photos × Y give the known panel area Y was trained on', () => {
   for (const { id, path } of read('demo/manifest.json').pairs) {
     const image = read(path).images[1], place = LOCATIONS.find(l => l.id === id), s = summary(image, settings);
-    assert.equal(image.meta.factor.y, place.y);
-    assert.ok(Math.abs(s.plan - s.measured * place.y) < 1e-6, id);
-    // The outlines shipped with the site reproduce the area Y was trained on, plus what could not be judged.
-    assert.ok(Math.abs(s.measured / (place.yolo + place.unsure) - 1) < .015, `${id}: ${s.measured} against ${place.yolo} + ${place.unsure}`);
-    // Whether all or none of the unclear regions are panels, Y stays inside its stated range.
-    for (const real of [place.real, place.real + place.unsure]) {
-      const y = real / (place.yolo + place.unsure);
-      assert.ok(y > place.low - .005 && y < place.high + .005, `${id}: ${y}`);
-    }
+    const [panels, arrays, outlined] = place.train[0];
+    assert.equal(image.meta.factor.y, placeY(place), id);
+    assert.ok(Math.abs(s.plan - s.measured * placeY(place)) < 1e-6, id);
+    // Yau Ma Tei also shows 242 m² of regions that were too unclear to train on.
+    assert.ok(Math.abs(s.measured / outlined - 1) < (id === 'ymt' ? .12 : .02), `${id}: ${s.measured}`);
+    if (place.train.length === 1 && id !== 'ymt') assert.ok(Math.abs(s.plan / (panels * 104 + arrays) - 1) < .02, `${id}: ${s.plan}`);
   }
 });
 

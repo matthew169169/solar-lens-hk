@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 // Publish compiled assets, not private source history. No GitHub Actions workflow
@@ -17,7 +16,8 @@ const run = (command, args, cwd = process.cwd(), allowFailure = false, input) =>
 const remote = `https://github.com/${repository}.git`;
 const ref = config.branch || 'gh-pages';
 if (!/^[a-zA-Z0-9_-]+$/.test(ref)) throw new Error('Invalid publishing branch.');
-const temporary = mkdtempSync(path.join(tmpdir(), 'solar-github-pages-'));
+// Build the publishing copy beside the project, not on the computer's internal disk.
+const temporary = mkdtempSync(path.join(process.cwd(), '.deploy-'));
 const git = (args, cwd = temporary, allowFailure = false) => run('git', ['-c', 'credential.helper=!gh auth git-credential', ...args], cwd, allowFailure);
 const current = git(['ls-remote', '--heads', remote, `refs/heads/${ref}`], process.cwd());
 try {
@@ -42,7 +42,7 @@ try {
   writeFileSync(path.join(temporary, 'docs/.nojekyll'), '');
   const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
   writeFileSync(path.join(temporary, 'docs/deployment.json'), JSON.stringify({ repository, source_commit: sha, generated_at: new Date().toISOString() }, null, 2));
-  run('tar', ['-czf', 'docs/source.tar.gz', '--exclude=./.git', '--exclude=./docs', '.'], temporary);
+  run('tar', ['-czf', 'docs/source.tar.gz', '--exclude=./.git', '--exclude=./docs', '--exclude=._*', '.'], temporary);
   git(['add', '--all']);
   const changes = git(['diff', '--cached', '--quiet'], temporary, true);
   if (changes.status !== 0) git(['-c', 'user.name=Solar Lens Deploy', '-c', 'user.email=solar-lens@users.noreply.github.com', 'commit', '-m', `Deploy Solar Lens from ${sha.slice(0, 7)}`]);
@@ -92,5 +92,5 @@ try {
   if (!live) throw new Error('Deployment was pushed, but GitHub Pages did not confirm this release within ten minutes. Inspect the existing build before retrying.');
   console.log(JSON.stringify({ repository, source_commit: sha, publishing_commit: publishingCommit, branch: ref, status: 'built', url: site.html_url, public: site.public }));
 } finally {
-  rmSync(temporary, { recursive: true, force: true });
+  rmSync(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

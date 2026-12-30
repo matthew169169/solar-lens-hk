@@ -1,9 +1,9 @@
-// One detector for every photo. Each location's factor Y was trained on exactly this setup
+// One detector for every photo. Each station's factor Y was trained on exactly this setup
 // (score cutoff, 0.15 m working resolution, four flipped views), so none of it is adjustable.
 export const MODEL = { id: 'finloop/yolov8s-seg-solar-panels', label: 'YOLOv8s solar', file: 'solar.onnx',
   threshold: .35, flips: 4, workingGsd: .15, method: 'YOLOv8s solar segmentation, 4 flipped views averaged, tiled mask union' };
 
-// Y applies only to regions this setup found. Older scans keep their measured area until rescanned.
+// Whether these outlines come from this setup. Older scans should be repeated.
 export const trainedRun = run => run?.model === MODEL.id && run.testTimeFlips === MODEL.flips && Number(run.confidenceThreshold) === MODEL.threshold;
 
 export const modelLabel = id => id === MODEL.id ? MODEL.label : id?.startsWith('solar-lens/') ? 'Retired drone model' : id;

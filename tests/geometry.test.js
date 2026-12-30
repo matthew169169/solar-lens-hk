@@ -75,7 +75,7 @@ test('summary totals preserve individual measurements on every supplied image', 
           arrays:active.length, reviewed:active.filter(f => f.reviewed).length,
           measured:total('measured'), y:image.meta.factor.y, plan:total('plan'), face:!active.length && tilt === '' ? null : total('face'), count:total('count'), estimated:data.some(m => m.estimated),
           coverage:100 * active.reduce((sum,f)=>sum + polygonArea(f.rings),0) / (image.meta.width * image.meta.height),
-          realCoverage:100 * active.reduce((sum,f)=>sum + polygonArea(f.rings) * (f.reviewed ? 1 : image.meta.factor.y),0) / (image.meta.width * image.meta.height),
+          realCoverage:100 * active.reduce((sum,f)=>sum + polygonArea(f.rings) * image.meta.factor.y,0) / (image.meta.width * image.meta.height),
         });
       }
     }

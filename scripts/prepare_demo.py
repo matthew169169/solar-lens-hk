@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reproduce unreviewed demo segmentation from the locally supplied TIFF photographs.
 
-Usage: .modelenv/bin/python solar-web/scripts/prepare_demo.py --weights /private/tmp/solar-best.pt
+Usage: .modelenv/bin/python solar-web/scripts/prepare_demo.py --weights path/to/solar-best.pt
 Never includes original high-resolution images in the publication directory. The previews
 are navigation copies only; all output rings remain in original image pixel coordinates.
 """

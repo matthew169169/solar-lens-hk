@@ -41,6 +41,8 @@ try {
   };
   const until = async (code, ms) => { const end = Date.now() + ms; while (!await js(code)) { if (Date.now() > end) throw new Error('Timed out: ' + code); await sleep(300); } };
   await send('Page.enable'); await send('Runtime.enable'); await send('DOM.enable');
+  // The CSV and project are read in the page, so nothing needs saving to the Downloads folder.
+  await send('Browser.setDownloadBehavior', { behavior: 'deny' });
   await send('Page.navigate', { url: base + '#batch' });
   await until(`return !!$('#batch-files')`, 30000);
   const { result } = await send('Runtime.evaluate', { expression: `document.querySelector('#batch-files')` });
@@ -62,6 +64,9 @@ try {
   // Open a result, then check the project file: factor kept, photo position never stored.
   const opened = await js(`const b = $('[data-batch-open]'), name = b.closest('tr').innerText.trim().split(/\\s/)[0]; b.click(); return name;`);
   await until(`return $('#results-for')?.textContent.includes(${JSON.stringify(opened)})`, 120000);
+  const cards = await js(`return $('#metrics').innerText.replace(/\\s+/g, ' ')`), shown = rows.find(r => r.photo === opened);
+  console.log(`Comparison: ${cards}`);
+  if (shown?.real_area_m2) assert.ok(cards.includes(Math.round(shown.real_area_m2).toLocaleString('en')), 'Comparison shows the same real area');
   const project = JSON.parse(await js(`let text; const old = URL.createObjectURL; URL.createObjectURL = b => { text = b.text(); return old.call(URL, b); }; $('#export-project').click(); await wait(300); URL.createObjectURL = old; return await text;`));
   const image = project.images.find(Boolean);
   assert.ok(image.meta.factor.y > 0);
