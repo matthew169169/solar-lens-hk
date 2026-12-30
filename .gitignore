@@ -14,3 +14,4 @@ public/ort/
 __pycache__/
 *.pyc
 .chrome-test-*/
+.deploy-*/

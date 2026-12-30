@@ -5,6 +5,7 @@ import { contourField } from '../../src/postprocess.js';
 import { polygonArea } from '../../src/geometry.js';
 import { LOCATIONS } from '../../src/locations.js';
 import { MODEL } from '../../src/models.js';
+import { factorOf } from '../../src/factor.js';
 const dir = process.argv[2], W = 5000, H = 4000, G = MODEL.workingGsd;
 const index = JSON.parse(readFileSync(`${dir}/index.json`)), demo = new URL('../../public/demo/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', demo)));
@@ -33,12 +34,12 @@ for (const pair of manifest.pairs) {
       features.push(feature);
     }
     image.features = features;
-    image.meta.factor = { location: pair.id, y: place.y, source: 'trained' };
+    image.meta.factor = factorOf(pair.id);
     image.run = { model: MODEL.id, image: image.name, source: 'original photograph', confidenceThreshold: MODEL.threshold, maskEdges: 'interpolated', testTimeFlips: MODEL.flips, minRegionM2: 1, workingGsdM: G, tiles: 80, timestamp: '2026-12-30T16:00:00.000Z', inferenceEngine: 'Supplied YOLO scan', reviewRequired: true };
   });
   writeFileSync(file, JSON.stringify(study));
-  const area = (im, keep) => im.features.filter(keep).reduce((n, f) => n + polygonArea(f.rings), 0) * (750 / im.meta.width) * (600 / im.meta.height);
-  console.log(pair.id, study.images.map(im => `${im.features.length} regions ${Math.round(area(im, () => true))} m²`).join(' | '), `older kept ${Math.round(area(study.images[0], f => !f.excluded))} m², real newer ${Math.round(area(study.images[1], () => true) * place.y)} (reviewed ${place.real})`);
+  const y = study.images[1].meta.factor.y, area = (im, keep) => im.features.filter(keep).reduce((n, f) => n + polygonArea(f.rings), 0) * (750 / im.meta.width) * (600 / im.meta.height);
+  console.log(pair.id, study.images.map(im => `${im.features.length} regions ${Math.round(area(im, () => true))} m²`).join(' | '), `older kept ${Math.round(area(study.images[0], f => !f.excluded))} m², newer × ${y} = ${Math.round(area(study.images[1], () => true) * y)} m² real`);
 }
 manifest.notice = 'YOLO outlines. On the newer photo, real area = outlined area × the location factor Y. On the older photo every region was checked by eye. Previews are reduced copies; originals are not published.';
 writeFileSync(new URL('manifest.json', demo), JSON.stringify(manifest, null, 2));

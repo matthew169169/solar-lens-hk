@@ -1,7 +1,7 @@
 import './batch.css';
 import { emptyReason } from './scan-safety.js';
 import { MODEL } from './models.js';
-import { LOCATIONS, OTHER, factorOf, locationById, withLocation, usesFactor } from './factor.js';
+import { LOCATIONS, OTHER, factorOf, locationById, withLocation, panelSize } from './factor.js';
 import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
 import { detect } from './detector.js';
 import { summary, pixelAreaM2 } from './geometry.js';
@@ -87,10 +87,11 @@ export function mountBatch(page, hooks) {
     row.meta = withLocation(row.meta, place);
     if (row.status !== 'scanned') return;
     const image = { meta: row.meta, features: row.features, run: row.run, analyzed: true }, m = summary(image, hooks.settings()), pixel = pixelAreaM2(row.meta);
-    Object.assign(row, { regions: m.arrays, coverage: m.coverage, realCoverage: m.realCoverage, measured: m.measured, plan: m.plan, y: usesFactor(image) ? row.meta.factor.y : 1,
+    Object.assign(row, { regions: m.arrays, coverage: m.coverage, realCoverage: m.realCoverage, measured: m.measured, plan: m.plan, y: row.meta.factor.y,
       gsd: pixel ? Math.sqrt(pixel) : null, footprint: pixel ? pixel * row.width * row.height : null });
   }
-  el('batch-place').onchange = () => { for (const row of rows) if (row.meta) measureRow(row); render(); };
+  const remeasure = () => { for (const row of rows) if (row.meta) measureRow(row); render(); };
+  el('batch-place').onchange = remeasure;
   const fieldSettings = () => ({ groupSize: [num('field-w'), num('field-h')], photoArea: num('field-area') });
   const pct = d => `${(100 * d).toFixed(2)}%`;
   // Field comparison and village estimate redraw on their own, so typing never loses focus.
@@ -219,5 +220,6 @@ export function mountBatch(page, hooks) {
       hooks.toast(`Batch finished: ${t.scanned} scanned, ${t.skipped} skipped as oblique${t.failed ? `, ${t.failed} failed` : ''}.`);
     }
   };
-  return { get running() { return running; } };
+  // Y can change on another page. Bring the list and every scanned row up to date when this one reopens.
+  return { get running() { return running; }, refresh() { if (!running) { places(); remeasure(); } } };
 }

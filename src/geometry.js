@@ -1,6 +1,6 @@
 import proj4 from 'proj4';
 import clipping from 'polygon-clipping';
-import { photoFactor, counted } from './factor.js';
+import { photoFactor } from './factor.js';
 
 proj4.defs('EPSG:2326', '+proj=tmerc +lat_0=22.3121333333333 +lon_0=114.178555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.243649,-1.158827,-1.094246 +units=m +no_defs');
 const coordinateTransforms = new Map();
@@ -56,15 +56,14 @@ export function centerPixelArea(meta) {
   const center = meta.crs === 'EPSG:3857' ? location(meta, [meta.width / 2, meta.height / 2]) : null;
   return groundFactor(meta, pixelAreaM2(meta), center);
 }
-// measured: area of the outline in the photo. plan: its share of the real panel area, which is
-// measured × the location's Y, or the measured area itself once a person has checked the outline.
+// measured: area of the outline in the photo. plan: real panel area, measured × the location's Y.
 export function measure(feature, image, settings) {
   const { meta } = image, position = location(meta, centroid(feature.rings));
   return dimensions(feature, settings, polygonArea(feature.rings), groundFactor(meta, pixelAreaM2(meta), position), position, photoFactor(image));
 }
 function dimensions(feature, settings, pixels, factor, position, y) {
   const measured = factor == null ? null : pixels * factor;
-  const plan = measured == null ? null : counted(feature) ? measured : measured * y;
+  const plan = measured == null ? null : measured * y;
   const tiltValue = feature.tilt ?? settings.tilt;
   const tilt = tiltValue === '' || tiltValue == null ? null : Number(tiltValue);
   const face = plan == null || tilt == null ? null : plan / Math.cos(tilt * Math.PI / 180);
@@ -88,7 +87,7 @@ export function summary(image, settings) {
     const m = dimensions(feature, settings, area, groundFactor(meta, factor, point), point, y);
     arrays++;
     if (feature.reviewed) reviewed++;
-    pixels += area; real += counted(feature) ? area : area * y;
+    pixels += area; real += area * y;
     count = count == null || m.count == null ? null : count + m.count;
     plan = plan == null || m.plan == null ? null : plan + m.plan;
     measured = measured == null || m.measured == null ? null : measured + m.measured;
@@ -152,7 +151,7 @@ export function geojson(images, settings) {
       } });
     });
   });
-  return { type: 'FeatureCollection', features, skipped_unlocated_ids: missing, generated_at: new Date().toISOString(), note: 'AI candidates require review. Counts are estimates unless manually entered. plan_area_m2 = image_area_m2 × factor_y for regions nobody has checked; Y is accurate for a whole photo, not one roof.' };
+  return { type: 'FeatureCollection', features, skipped_unlocated_ids: missing, generated_at: new Date().toISOString(), note: 'AI candidates require review. Counts are estimates unless manually entered. plan_area_m2 = image_area_m2 × factor_y, the trained factor of the location; it is meant for a whole photo, not one roof.' };
 }
 export function csvCell(value) {
   let s = value == null ? '' : String(value);

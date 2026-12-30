@@ -1,6 +1,6 @@
 import './style.css';
 import { emptyScan, emptyReason, estimatedScale, recoverStudy, recoveryId, refreshStudy, refreshable, selectionIssue, suppliedPreview } from './scan-safety.js';
-import { MODEL, modelLabel, comparisonWarning } from './models.js';
+import { MODEL, modelLabel, comparisonWarning, trainedRun } from './models.js';
 import { layout } from './layout.js';
 import { calibrate } from './calibration.js';
 import { projectSettings, libraryGeojson } from './library.js';
@@ -15,7 +15,7 @@ import clipping from 'polygon-clipping';
 import { planScan, commitScan, previewDimensions, scanWorkload, comparisonQuality } from './scan-plan.js';
 import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
 import { applyDroneScale, droneGsd, heightAboveRoofs, takeoffFromArea, checkTakeoff, rememberTakeoff } from './drone-scale.js';
-import { LOCATIONS, OTHER, KNOWN_PANEL, locationById, factorOf, setCustomY, checkY, yFromKnown, withLocation, usesFactor, nearestLocation, datedWarning } from './factor.js';
+import { LOCATIONS, OTHER, locationById, factorOf, currentFactor, panelSize, placeY, placeRange, trainedPanels, setCustomY, checkY, yFromKnown, withLocation, nearestLocation, datedWarning } from './factor.js';
 import { detect, cancelDetection, MIN_REGION_M2 } from './detector.js';
 import { measure, centroid, polygonArea, geojson, compareCoverage, csvCell, pixelAreaM2, location } from './geometry.js';
 import { trainingLabels } from './batch-data.js';
@@ -42,6 +42,7 @@ const formatters = new Map();
 const number = (v, digits = 0) => { if(v == null || !Number.isFinite(v))return '—';if(!formatters.has(digits))formatters.set(digits,new Intl.NumberFormat('en',{maximumFractionDigits:digits}));return formatters.get(digits).format(v); };
 // Trained values have two decimals; a Y the user trained keeps a third.
 const showY = y => new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(y);
+const sizeText = () => panelSize().map(v => +v.toFixed(2)).join(' × ') + ' m';
 const state = { title: 'Hong Kong solar survey', images: [null, null], settings: normalizeSettings(), tab: 'overview', active: 1, selected: null, overlay: true, tool: 'select', drawing: [], busy: false, progress: 0, status: '', views: [null, null], manifest: [], filter: 'all' };
 Object.assign(state, { projectId: crypto.randomUUID(), projects: [], loading: [false, false], areaSearch: '', areaSort: 'id', page: 0, studySearch: '', studySource: 'all', studySort: 'name', sync: true, mapPeriod: '1' });
 Object.assign(state, { saveMode: 'trial', removed: [], initializing: true, libraryBusy: false });
@@ -101,7 +102,7 @@ function placeOf(im,datasetId){const at=location(im.meta,[im.meta.width/2,im.met
 function restore(data) {
   validateProject(data);const settings=normalizeSettings(data.settings);
   releaseWorkspace();resetReviewFilters();workspaceEpoch++;
-  state.images=restoreImages(data.images).map(im=>im&&!im.meta.factor?{...im,meta:withLocation(im.meta,placeOf(im,data.datasetId))}:im);state.settings=settings;state.updatedAt=data.updatedAt;
+  state.images=restoreImages(data.images).map(im=>im&&!im.meta.factor?{...im,meta:withLocation(im.meta,placeOf(im,data.datasetId))}:currentFactor(im));state.settings=settings;state.updatedAt=data.updatedAt;
   state.active=(data.active===0||data.active===1)&&data.images[data.active]?data.active:data.images[1]?1:0;
   state.mapPeriod=String(state.active);$('#map-period').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.mapPeriod===state.mapPeriod));
   if(typeof data.autoDetect==='boolean')$('#auto-detect').checked=data.autoDetect;
@@ -184,16 +185,16 @@ function renderMetrics() {
   const change = comparable ? tiltNeeded ? 'Set a tilt to estimate counts' : delta(older?.count, newer?.count) : notComparable;
   const areaChange = comparable ? delta(older?.plan, newer?.plan) : notComparable;
   const trend = (a, b) => comparable && a != null && b != null && b < a ? ' decrease' : '';
-  const factor = current?.meta.factor, active_y = current && usesFactor(current), place = locationById(factor?.location);
-  const yText = factor ? active_y ? showY(factor.y) : '1' : '—';
-  const yNote = !factor ? 'Load a photo first' : !active_y ? 'Earlier scan · rescan to use Y' : `${place?.title || 'Other place'} · ${factor.source === 'yours' ? 'your Y' : 'trained Y'}`;
-  const yRange = active_y && factor.source === 'trained' && place ? `range ${number(place.low, 2)}–${number(place.high, 2)}` : '';
+  const factor = current?.meta.factor, place = locationById(factor?.location);
+  const yText = factor ? showY(factor.y) : '—';
+  const yNote = !factor ? 'Load a photo first' : `${place?.title || 'Other place'}${factor.source === 'yours' ? ' · your Y' : ''}`;
+  const yRange = factor?.source === 'trained' && place?.error ? `typical error ${number(place.error * 100)}%` : '';
   $('#metrics').innerHTML = `
   <article class="metric-card"><div class="metric-top"><span>Area in the image</span>${icon('scan')}</div><div class="metric-value">${unscaled ? number(now.coverage, 2) : number(now?.measured)} <small>${unscaled ? '%' : 'm²'}</small></div><div class="metric-compare"><span>${number(now?.arrays)} regions YOLO outlined${now?.reviewed ? ` · ${number(now.reviewed)} reviewed` : ''}</span></div></article>
   <article class="metric-card"><b class="sign" aria-hidden="true">×</b><div class="metric-top"><span>Factor Y</span>${icon('pin')}</div><div class="metric-value">${yText}</div><div class="metric-compare"><span>${esc(yNote)}</span><span>${yRange}</span></div></article>
-  <article class="metric-card result"><b class="sign" aria-hidden="true">=</b><div class="metric-top"><span>Real panel area</span>${icon('layers')}</div><div class="metric-value">${unscaled ? number(now.realCoverage, 2) : number(now?.plan)} <small>${unscaled ? '% of photo' : 'm²'}</small></div><div class="metric-compare">${unscaled ? '<span>Set the photo scale for m²</span>' : `<span class="metric-change${trend(older?.plan, newer?.plan)}">${esc(areaChange)}</span><span>${other}: ${number(old?.plan)} m²</span>`}</div></article>
-  <article class="metric-card"><div class="metric-top"><span>${now?.estimated === false && now?.arrays ? 'Counted panels' : 'Estimated panels'}</span>${icon('grid')}</div><div class="metric-value">${displayCount(now)}</div><div class="metric-compare"><span class="metric-change${trend(older?.count, newer?.count)}">${esc(change)}</span><span>${other}: ${displayCount(old)}</span></div></article>`;
-  const warning = !now || !current ? '' : !active_y ? 'These outlines come from an earlier version, so Y is not applied. Attach the original photo and scan again.' : unscaled ? '' : datedWarning(current) || (place?.weak && factor.source === 'trained' ? `Y for ${place.title} is weak: most of what YOLO outlines there is air-conditioning plant, glass and road markings. Review the regions before using the total.` : factor.location === OTHER.id ? `This photo is not near a trained location, so it uses the typical Y (${number(OTHER.y, 2)}). Choose its location, or train Y from a panel you know.` : '');
+  <article class="metric-card result"><b class="sign" aria-hidden="true">=</b><div class="metric-top"><span>Real panel area</span>${icon('layers')}</div><div class="metric-value">${unscaled ? number(now.realCoverage, 2) : number(now?.plan)} <small>${unscaled ? '% of photo' : 'm²'}</small></div><div class="metric-compare">${unscaled ? '<span>Set the photo scale for m²</span>' : `<span class="metric-change${trend(older?.plan, newer?.plan)}">${esc(areaChange)}</span><span>${comparable || now?.plan == null ? `${other}: ${number(old?.plan)} m²` : `≈ ${number(now.plan / panelSize().reduce((a, b) => a * b))} panels of ${sizeText()}`}</span>`}</div></article>
+  <article class="metric-card"><div class="metric-top"><span>${now?.estimated === false && now?.arrays ? 'Counted modules' : 'Estimated modules'}</span>${icon('grid')}</div><div class="metric-value">${displayCount(now)}</div><div class="metric-compare"><span class="metric-change${trend(older?.count, newer?.count)}">${esc(change)}</span><span>${other}: ${displayCount(old)}</span></div></article>`;
+  const warning = !now || !current ? '' : current.run?.model && !trainedRun(current.run) ? 'These outlines come from an earlier detector. Attach the original photo and scan again.' : unscaled ? '' : datedWarning(current) || (place?.weak && factor.source === 'trained' ? `Y for ${place.title} is weak: it rests on ${number(trainedPanels(place))} panels, and most of what YOLO outlines there is air-conditioning plant, glass and road markings. Review the regions before using the total.` : factor.location === OTHER.id ? `This photo is not near a trained location, so it uses the typical Y (${showY(factor.y)}). Choose its location, or train Y from a panel you know.` : '');
   $('#factor-note').hidden = !warning; $('#factor-note').textContent = warning;
   $('#workspace-status').textContent=state.busy?'DETECTION RUNNING':!now?'READY TO SCAN':!now.arrays?'NO CANDIDATES · CHECK FOR MISSED PANELS':now.reviewed===now.arrays?'ALL INCLUDED AREAS REVIEWED':'AI CANDIDATES · REVIEW REQUIRED';
   $('#sync-views').disabled = !coverage.ok;
@@ -314,7 +315,7 @@ async function showSolar() {
 }
 function render() { if (state.tab === 'solar') showSolar(); renderMetrics(); renderImages(); renderInventory(); if (state.tab === 'map') renderMap(state.mapPeriod).catch(e=>error(e.message)); }
 function setTab(tab) {
-  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], batch:['Batch scan','Scan a whole flight.','Check every photo from a drone flight or survey, then open the ones that matter.'], factors:['Location factors','One factor Y for each place.','Real panel area = Y × the area YOLO outlines in the photo.'], solar:['HK solar','Solar energy in Hong Kong','Explore solar radiation, estimate energy from one photo and check the local weather.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
+  const titles = { overview: ['Comparison','A clearer view of change.','Scan your current photograph or compare two dates of the same place.'], studies:['Data library','Your whole study, connected.','All supplied photographs and your own comparisons, in one searchable place.'], map:['Panel locations','See the bigger picture.','Explore mapped outlines and their measurements across Hong Kong.'], batch:['Batch scan','Scan a whole flight.','Check every photo from a drone flight or survey, then open the ones that matter.'], factors:['Location factors','One factor Y for each place.','YOLO finds the panel area in a photo. Y, trained at each station, turns it into real panel area.'], solar:['HK solar','Solar energy in Hong Kong','Explore solar radiation, estimate energy from one photo and check the local weather.'], method:['How it works','From photo to finding.','Understand the workflow and the assumptions behind every result.'] };
   const title=titles[tab]; $('#page-label').textContent=title[0]; $('#page-title').textContent=title[1]; $('#page-description').textContent=title[2]; $('.heading-actions').hidden=tab!=='overview';
   state.tab = tab;
   $('#export-open').hidden = ['factors','solar','batch'].includes(tab);
@@ -420,7 +421,7 @@ function review(id) {
   const m = measure(f, state.images[state.active], state.settings);
   $('#review-title').textContent = `${f.id} · ${state.active ? 'Newer' : 'Older'} photograph`;
   const v=viewBox(state.active), im=state.images[state.active];
-  $('#review-detail').innerHTML = `<div class="review-preview"><svg viewBox="${v.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Selected solar area close-up"><image href="${esc(im.preview)}" width="${im.meta.width}" height="${im.meta.height}"/><g id="review-native"></g><path d="${drawPath(f.rings)}" fill="#d8c06b33" stroke="#eed879" stroke-width="2" vector-effect="non-scaling-stroke" fill-rule="evenodd"/></svg></div><div class="review-metrics"><div><small>Area in image</small><strong>${number(m.measured, 1)} m²</strong></div><div><small>${f.reviewed ? 'Real area · reviewed' : 'Real area · × Y'}</small><strong>${number(m.plan, 1)} m²</strong></div><div><small>${m.estimated ? 'Estimated panels' : 'Manual count'}</small><strong>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</strong></div></div><p class="small-note">${m.position ? `${m.position[1].toFixed(6)}° N, ${m.position[0].toFixed(6)}° E` : 'Coordinates unavailable. Set image georeferencing to locate this area.'}</p>`;
+  $('#review-detail').innerHTML = `<div class="review-preview"><svg viewBox="${v.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Selected solar area close-up"><image href="${esc(im.preview)}" width="${im.meta.width}" height="${im.meta.height}"/><g id="review-native"></g><path d="${drawPath(f.rings)}" fill="#d8c06b33" stroke="#eed879" stroke-width="2" vector-effect="non-scaling-stroke" fill-rule="evenodd"/></svg></div><div class="review-metrics"><div><small>Area in image</small><strong>${number(m.measured, 1)} m²</strong></div><div><small>Real area · × Y</small><strong>${number(m.plan, 1)} m²</strong></div><div><small>${m.estimated ? 'Estimated panels' : 'Manual count'}</small><strong>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</strong></div></div><p class="small-note">${m.position ? `${m.position[1].toFixed(6)}° N, ${m.position[0].toFixed(6)}° E` : 'Coordinates unavailable. Set image georeferencing to locate this area.'}</p>`;
   $('#area-tilt').value=f.tilt??'';$('#area-module').value=f.moduleArea??'';$('#area-note').value=f.note||'';
   $('#verified-count').value = f.count ?? ''; $('#exclude-area').textContent = f.excluded ? 'Restore detection' : 'Exclude detection';
   if (!$('#review-dialog').open) $('#review-dialog').showModal(); updateDetail(state.active);
@@ -532,7 +533,9 @@ function knownOutlines(im) {
 function showFactor() {
   const im = state.images[state.active], { factor } = im.meta, place = locationById(factor.location), trained = factorOf(place.id);
   $('#factor-title').textContent = `Factor Y · ${place.title}`;
-  $('#factor-now').textContent = `Built-in Y ${number(place.y, 2)}, range ${number(place.low, 2)}–${number(place.high, 2)}${place.real ? `: ${number(place.real)} m² of real panels ÷ ${number(place.yolo)} m² outlined by YOLO on the ${place.year} survey${place.dronePhotos ? `, combined with ${place.dronePhotos} drone photos` : ''}.` : ', the middle of the ten reliable locations.'}${trained.source === 'yours' ? ` You are using your own Y ${number(trained.y, 3)} here.` : ''}`;
+  const range = placeRange(place);
+  $('#factor-now').textContent = (place.train ? `Built-in Y ${showY(placeY(place))}, range ${showY(range[0])}–${showY(range[1])}. Trained on ${number(trainedPanels(place))} panels of ${sizeText()} at ${place.title}, on the ${place.year} survey${place.photos ? ` and ${place.photos} drone photos` : ''}. Typical error in tests: ${number(place.error * 100)}%.`
+    : `Built-in Y ${showY(placeY(place))}, the middle of ten trained stations, which run from ${showY(range[0])} to ${showY(range[1])}.`) + (trained.source === 'yours' ? ` You are using your own Y ${showY(trained.y)} here.` : '');
   const rows = knownOutlines(im);
   $('#known-area').innerHTML = rows.length ? rows.map(r => `<option value="${esc(r.f.id)}">${esc(r.f.id)} · ${number(r.measured, 1)} m² in the image</option>`).join('') : `<option value="">${im.analyzed ? 'Set the photo scale first' : 'Scan the photo first'}</option>`;
   if (state.selected && rows.some(r => r.f.id === state.selected)) $('#known-area').value = state.selected;
@@ -550,7 +553,7 @@ function factorResult() {
 }
 $('#train-factor').onclick = () => {
   const im = state.images[state.active]; if (!im || state.busy) return;
-  known = []; [$('#known-width').value, $('#known-length').value] = KNOWN_PANEL;
+  known = []; [$('#known-width').value, $('#known-length').value] = panelSize();
   $('#factor-value').value = im.meta.factor.y; showFactor(); $('#factor-dialog').showModal();
 };
 $('#known-add').onclick = () => {
@@ -566,16 +569,18 @@ function applyFactor(y) {
   targets.forEach((im, i) => im.meta = after[i]);
   history.add({ label: 'factor Y', undo: () => targets.forEach((im, i) => im.meta = before[i]), redo: () => targets.forEach((im, i) => im.meta = after[i]) });
   $('#factor-dialog').close(); afterEdit(); factorsPanel?.();
-  toast(y == null ? `Using the trained Y for ${locationById(id).title}.` : `Y ${number(y, 3)} saved for ${locationById(id).title} on this device.`);
+  toast(y == null ? `Using the built-in Y for ${locationById(id).title}.` : `Y ${number(y, 3)} saved for ${locationById(id).title} on this device.`);
 }
 $('#factor-save').onclick = () => { try { applyFactor(checkY($('#factor-value').value)); } catch (e) { toast(e.message); } };
 $('#factor-reset').onclick = () => applyFactor(null);
 let factorsPanel;
+// The real panel size changed: update every open photo that uses a built-in Y.
+function refreshFactors() { state.images.forEach((im, i) => { const next = currentFactor(im); if (next !== im) im.meta = next.meta; }); history.clear(); afterEdit(); }
 async function loadFactors() {
   try {
     if (!factorsPanel) {
       const { mountFactors } = await import('./factors.js');
-      factorsPanel ??= mountFactors($('#factors-page'), id => loadDemo(id));
+      factorsPanel ??= mountFactors($('#factors-page'), id => loadDemo(id), refreshFactors);
     }
     factorsPanel();
   } catch (e) { error('Location factors could not load. Reopen the tab to retry. ' + e.message); }
@@ -591,7 +596,7 @@ async function loadBatch() {
         setBusy: flag => { state.busy = flag; renderMetrics(); },
         openPhoto: openBatchPhoto, download, toast,
       });
-    }
+    } else batchPanel.refresh();
   } catch (e) {
     $('#batch-page').textContent = 'Batch scan could not load. Reopen the tab to retry.';
     batchPanel = null;
@@ -701,7 +706,7 @@ $('#export-project').onclick = () => { download(JSON.stringify(serialize()), 'so
 $('#export-geojson').onclick = () => { const data = geojson(state.images, state.settings); if (!data.features.length) return toast('No georeferenced results available to export.'); download(JSON.stringify(data), 'solar-lens-outlines.geojson', 'application/geo+json'); if (data.skipped_unlocated_ids.length) toast(`${data.skipped_unlocated_ids.length} unlocated areas were omitted.`); };
 $('#export-csv').onclick = () => {
   const rows = [['period', 'image', 'date', 'area_id', 'included', 'reviewed', 'panel_count', 'count_method', 'image_area_m2', 'location', 'factor_y', 'real_area_m2', 'face_area_m2', 'assumed_tilt_deg', 'module_face_area_m2', 'latitude', 'longitude', 'method', 'review_note', 'model', 'threshold', 'image_source', 'working_gsd_m']];
-  state.images.forEach((im, index) => im?.analyzed && im.features.forEach(f => { const m = measure(f, im, state.settings); rows.push([index ? 'newer' : 'older', im.name, im.date, f.id, !f.excluded, !!f.reviewed, m.count, m.estimated ? 'area-based estimate' : 'manual count', m.measured, im.meta.factor?.location, usesFactor(im) ? im.meta.factor.y : 1, m.plan, m.face, m.tilt, m.moduleArea, m.position?.[1], m.position?.[0], f.method, f.note || '', im.run?.model, im.run?.confidenceThreshold, im.run?.source || im.run?.inferenceEngine, im.run?.workingGsdM]); }));
+  state.images.forEach((im, index) => im?.analyzed && im.features.forEach(f => { const m = measure(f, im, state.settings); rows.push([index ? 'newer' : 'older', im.name, im.date, f.id, !f.excluded, !!f.reviewed, m.count, m.estimated ? 'area-based estimate' : 'manual count', m.measured, im.meta.factor?.location, im.meta.factor?.y ?? 1, m.plan, m.face, m.tilt, m.moduleArea, m.position?.[1], m.position?.[0], f.method, f.note || '', im.run?.model, im.run?.confidenceThreshold, im.run?.source || im.run?.inferenceEngine, im.run?.workingGsdM]); }));
   if (rows.length === 1) return toast('Run detection or draw an area before exporting.'); download(rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'solar-lens-measurements.csv', 'text/csv;charset=utf-8');
 };
 $('#import-project').onclick = () => { if (!state.busy && !state.loading.some(v=>v!==false)) $('#project-file').click(); };
@@ -799,7 +804,7 @@ async function getStudies(){
   const records=originals.map(p=>{const saved=state.projects.find(x=>x.datasetId===p.id);return saved?{...saved,id:p.id,source:'supplied',edited:true}:p;});
   const suppliedIds=new Set(originals.map(p=>p.id));
   for(const p of state.projects)if(!suppliedIds.has(p.datasetId)&&p.images?.some(Boolean))records.push({...p,source:'mine'});
-  return records;
+  return records.map(p=>{const images=p.images.map(currentFactor);return images.every((im,i)=>im===p.images[i])?p:{...p,images};});
 }
 function filteredStudies(studies){
   const search=state.studySearch.trim().toLowerCase();

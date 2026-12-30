@@ -2,22 +2,26 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
-## One detector and one factor per place · v3.0
+## One detector and one trained Y per station · v3.1
 
-Every photo, survey or drone, is now scanned by the same YOLO model. The app adds up the area it outlines and multiplies the sum by one trained factor for the place:
+Every photo, survey or drone, is scanned by the same YOLO model. The app adds up the area it outlines and multiplies the sum by one trained factor for the station:
 
 ```
 real panel area = Y × area YOLO outlines in the photo
+Y = real area of known 13 × 8 m panels ÷ area YOLO outlines on them
 ```
 
 | HAECO | Fairview Park | Hong Lok Yuen | Lamma | Sai Kung | Tai Po | Tai Mei Tuk | Yuen Long | Cheung Chau | Yau Ma Tei | Wan Chai | Other place |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0.99 | 0.91 | 1.10 | 0.91 | 0.95 | 1.00 | 1.04 | 0.99 | 0.96 | 0.82 | 0.36 (weak) | 0.97 |
+| 1.02 | 1.74 | 1.65 | 2.50 | 2.16 | 1.97 | 2.28 | 2.42 | 2.44 | 1.36 | 0.75 (weak) | 2.06 |
 
-Y was trained by checking about 3,000 candidate regions by eye on the 11 current surveys, plus 160 drone photos. A Y trained on half of a survey predicted the other half within 2–8% at ten places. The app picks the place from the photo's own coordinates, and you can train your own Y from a panel of known size, such as 13 × 8 m. The project's own drone models (HLY v1–v4) are retired and kept in [research/hly/models](research/hly/models). See the [v3.0 notes](docs/releases/v3.0.md) and the [study](research/location-factor/README.md).
+Y was trained on the 11 current surveys and 160 drone photos. Trained without the 14 field-marked photos, it predicted their marked panels within 2% in total and typically 11% off on one photo. Error at a single station is 6–24% in half-against-half tests, 35% at HAECO and 46% at Wan Chai. The 13 × 8 m size is an input: the photos' own scale shows smaller panel groups, about 39–64 m², and the size can be changed for the whole project on the Location factors page. See the [v3.1 notes](docs/releases/v3.1.md) and the [study](research/location-factor/README.md).
+
+The app picks the station from the photo's own coordinates, and you can train your own Y from a panel you know. The project's own drone models (HLY v1–v4) are retired and kept in [research/hly/models](research/hly/models).
 
 ## Earlier versions
 
+- [v3.0](docs/releases/v3.0.md): one YOLO detector for every photo, with Y as panel area checked by eye ÷ outlined area.
 - [v2.15](docs/releases/v2.15.md): panel area for drone photos from flight height and camera.
 - [v2.10](docs/releases/v2.10.md) to [v2.14](docs/releases/v2.14.md): training and field checks of the drone models, retired in 3.0.
 - [v2.9](docs/releases/v2.9.md): reduced previews can no longer replace full-detail results with 0.
@@ -56,13 +60,13 @@ npm ci
 npm run dev
 ```
 
-`npm test` runs tests covering the location factor, flipped views, robust clipping, batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The ONNX model is loaded on demand. `node tests/scan.browser.mjs photo.JPG` scans real photos in the installed Chrome after a build.
+`npm test` runs tests covering the trained factor Y, flipped views, robust clipping, batch scanning, training labels, mask decoding, measurements, weather feeds, energy scenarios, model outputs, scan identity, imports, persistence and library policy. `npm run build` prepares a static `dist/` directory that can be hosted on any static HTTPS host. `npm run preview` tests that production build locally. `npm run benchmark` compares cached and uncached calculations using all supplied studies. No database server, secret, API key or inference subscription is required. The ONNX model is loaded on demand. `node tests/scan.browser.mjs photo.JPG` scans real photos in the installed Chrome after a build.
 
 ## Features
 
 - Upload local GeoTIFF, JPEG, PNG or WebP imagery. GeoTIFF reads use Blob windows and native-pixel-bounded bands, including previews, so the TIFF reader does not allocate an entire giant image before resampling. Detection and preview images remain local.
 - Tiled, real YOLOv8s solar segmentation in a Web Worker through ONNX Runtime Web: on the graphics card (WebGPU) where the browser supports it, otherwise on the processor (WASM, one thread). Every photo is read at 0.15 m per pixel in four flipped views with a 0.35 score cutoff, the setup each Y was trained on.
-- One trained factor Y per place, picked from the photo's coordinates, with your own value or a known panel size as an alternative. Reviewed and hand-traced areas count at their own size.
+- One trained factor Y per place, picked from the photo's coordinates, with your own value or a known panel size as an alternative. Y applies to every included area.
 - Non-overlapping tile-core ownership and polygon union avoid double-counting overlapping mask area. Interior holes are preserved.
 - Separate older/newer images, editable dates, coverage checks, zoom/pan, native-detail decoding for original uploads, and clickable outlines.
 - Manual count overrides, per-area tilt/module dimensions and review notes, candidate exclusion/restoration, missed-area tracing and review status.
@@ -94,9 +98,9 @@ Original high-resolution files are not stored in exports or uploaded to a server
 
 ## Measurement meaning
 
-**An AI region is not an individual panel.** The pretrained model segments solar-covered regions. Initial module counts are `round(area × Y / cos(tilt) / module face area)` per region, without Y once a region is reviewed. They are explicitly marked as estimates until a user enters a counted number. The default 0° tilt and 2.2 m² module face area are assumptions, not inferred installation properties. Clear the tilt to leave face area and unreviewed counts unknown. Enter actual module types/dimensions and tilt where known.
+**An AI region is not an individual panel.** The pretrained model segments solar-covered regions. Initial module counts are `round(area × Y / cos(tilt) / module face area)` per region. They are explicitly marked as estimates until a user enters a counted number. The default 0° tilt and 2.2 m² module face area are assumptions, not inferred installation properties. Clear the tilt to leave face area and unreviewed counts unknown. Enter actual module types/dimensions and tilt where known.
 
-Area in the image is the net segmentation polygon area in mapped metres, including subtraction of interior holes. Real panel area is that sum × the place's Y. Y is an average correction for a whole photo, so a single unreviewed roof can be well off. Neither is an independently surveyed panel measurement. Tilt correction assumes the orthophoto represents a horizontal projection of planar panels. Rooftop displacement, source orthorectification, mask boundaries, occlusion and shadows can affect measurement.
+Area in the image is the net segmentation polygon area in mapped metres, including subtraction of interior holes. Real panel area is that sum × the place's Y. Y is an average for a whole photo, so a single roof can be well off. It rests on a real panel size of 13 × 8 m, which the photos' own scale does not confirm. Neither is an independently surveyed panel measurement. Tilt correction assumes the orthophoto represents a horizontal projection of planar panels. Rooftop displacement, source orthorectification, mask boundaries, occlusion and shadows can affect measurement.
 
 No accuracy is guaranteed. On ten current surveys checked by eye, 88% of the outlined area was solar and 92% of the solar area was found. In the 2016–17 photos almost everything YOLO outlined was not solar, so Y must not be used there. Review candidates and inspect negative areas for missed arrays. Photo filenames provide provisional years, not independently verified flight dates. Different coverage blocks change totals and must be matched before interpreting a comparison. Supplying an arbitrary scale or origin produces invalid measurements.
 

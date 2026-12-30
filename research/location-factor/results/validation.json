@@ -1,0 +1,192 @@
+{
+ "stations": {
+  "haeco": {
+   "survey_y": 1.021,
+   "half_survey_error": 0.349
+  },
+  "fairviewpark": {
+   "survey_y": 1.742,
+   "half_survey_error": 0.055
+  },
+  "honglokyuen": {
+   "survey_y": 1.838,
+   "half_survey_error": 0.094,
+   "drone_y": 1.489,
+   "half_flight_error": 0.028,
+   "survey_only_on_drone_error": 0.234,
+   "field_error": 0.014
+  },
+  "lamma": {
+   "survey_y": 2.498,
+   "half_survey_error": 0.117
+  },
+  "saikung": {
+   "survey_y": 2.164,
+   "half_survey_error": 0.183
+  },
+  "taipo": {
+   "survey_y": 2.256,
+   "half_survey_error": 0.105,
+   "drone_y": 1.713,
+   "half_flight_error": 0.194,
+   "survey_only_on_drone_error": 0.317
+  },
+  "tmt": {
+   "survey_y": 2.374,
+   "half_survey_error": 0.063,
+   "drone_y": 2.196,
+   "half_flight_error": 0.021,
+   "survey_only_on_drone_error": 0.081,
+   "field_error": 0.023
+  },
+  "yl": {
+   "survey_y": 2.42,
+   "half_survey_error": 0.083
+  },
+  "cheungchau": {
+   "survey_y": 2.443,
+   "half_survey_error": 0.122
+  },
+  "ymt": {
+   "survey_y": 1.357,
+   "half_survey_error": 0.238
+  },
+  "sheko": {
+   "survey_y": 0.75,
+   "half_survey_error": 0.455
+  }
+ },
+ "field_photos": [
+  {
+   "photo": "0464",
+   "site": "honglokyuen",
+   "yolo": 266,
+   "y": 1.649,
+   "predicted": 439,
+   "real": 312
+  },
+  {
+   "photo": "0469",
+   "site": "honglokyuen",
+   "yolo": 823,
+   "y": 1.649,
+   "predicted": 1357,
+   "real": 1144
+  },
+  {
+   "photo": "0478",
+   "site": "honglokyuen",
+   "yolo": 1398,
+   "y": 1.649,
+   "predicted": 2306,
+   "real": 2808
+  },
+  {
+   "photo": "0488",
+   "site": "honglokyuen",
+   "yolo": 880,
+   "y": 1.649,
+   "predicted": 1451,
+   "real": 2184
+  },
+  {
+   "photo": "0501",
+   "site": "honglokyuen",
+   "yolo": 743,
+   "y": 1.649,
+   "predicted": 1226,
+   "real": 1352
+  },
+  {
+   "photo": "0510",
+   "site": "honglokyuen",
+   "yolo": 892,
+   "y": 1.649,
+   "predicted": 1470,
+   "real": 1352
+  },
+  {
+   "photo": "0542",
+   "site": "honglokyuen",
+   "yolo": 3550,
+   "y": 1.649,
+   "predicted": 5854,
+   "real": 5408
+  },
+  {
+   "photo": "0577",
+   "site": "honglokyuen",
+   "yolo": 3794,
+   "y": 1.649,
+   "predicted": 6257,
+   "real": 5512
+  },
+  {
+   "photo": "0585",
+   "site": "tmt",
+   "yolo": 2227,
+   "y": 2.277,
+   "predicted": 5070,
+   "real": 4888
+  },
+  {
+   "photo": "0588",
+   "site": "tmt",
+   "yolo": 1650,
+   "y": 2.277,
+   "predicted": 3756,
+   "real": 3640
+  },
+  {
+   "photo": "0590",
+   "site": "tmt",
+   "yolo": 1720,
+   "y": 2.277,
+   "predicted": 3917,
+   "real": 4576
+  },
+  {
+   "photo": "0591",
+   "site": "tmt",
+   "yolo": 1816,
+   "y": 2.277,
+   "predicted": 4136,
+   "real": 4368
+  },
+  {
+   "photo": "0597",
+   "site": "tmt",
+   "yolo": 2859,
+   "y": 2.277,
+   "predicted": 6510,
+   "real": 5616
+  },
+  {
+   "photo": "0605",
+   "site": "tmt",
+   "yolo": 1874,
+   "y": 2.277,
+   "predicted": 4268,
+   "real": 3952
+  }
+ ],
+ "other": {
+  "y": 2.065,
+  "leave_one_out": {
+   "haeco": 1.119,
+   "fairviewpark": 0.242,
+   "honglokyuen": 0.308,
+   "lamma": -0.213,
+   "saikung": -0.092,
+   "taipo": 0.101,
+   "tmt": -0.139,
+   "yl": -0.188,
+   "cheungchau": -0.195,
+   "ymt": 0.594
+  }
+ },
+ "summary": {
+  "field_total_error": 0.019,
+  "field_median_abs": 0.114
+ }
+}
