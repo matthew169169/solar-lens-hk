@@ -1,5 +1,7 @@
 # Real size from a known panel, or from the solar modules
 
+> **Correction, 2 January 2027.** The [validation on outside data](../outside-validation/README.md) shows that section 2 is too optimistic for panels on tilted racks, and that 13 × 8 m is larger than the whole roof of one village house (65 m² at most), not equal to it as section 3 says.
+
 Study behind Solar Lens HK 3.2 · 2 January 2027
 
 **Question.** Can one panel of known size in a photo, or the modules themselves, give the real size of every other panel, in drone photos and in ordinary photos with no scale?
