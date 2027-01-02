@@ -42,7 +42,7 @@ export async function detect(image, onProgress) {
   await ready;
   checkCancelled();
   const { width, height } = image.meta;
-  const { scale, nativeGsd, tiles: total } = scanWorkload(image.meta, image.sourceScale || 1, image.name);
+  const { scale, nativeGsd, tiles: total } = scanWorkload(image.meta, image.sourceScale || 1, image.name, image.assumedEdge);
   // Limit downsampling to the working resolution; never invent detail by upsampling.
   const stride = 512 * scale, margin = 64 * scale;
   const nx = Math.ceil(width / stride), ny = Math.ceil(height / stride);

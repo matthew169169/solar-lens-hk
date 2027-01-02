@@ -1,4 +1,5 @@
 import { validFactor } from './factor.js';
+import { validRuler } from './ruler.js';
 const defaults = { tilt: '0', moduleArea: '2.2' };
 export function normalizeSettings(input = {}, fallback = defaults) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid measurement settings.');
@@ -36,10 +37,12 @@ export function validateProject(data) {
     if (m.affine && m.metric && Math.abs(m.affine[0] * m.affine[4] - m.affine[1] * m.affine[3]) < 1e-15) throw new Error('Image scale cannot be zero.');
     if (m.crs && !/^EPSG:\d+$/.test(m.crs)) throw new Error('Invalid coordinate system.');
     if (m.factor != null && !validFactor(m.factor)) throw new Error('Invalid location factor.');
+    if (m.ruler != null && !validRuler(m.ruler)) throw new Error('Invalid known-panel details.');
+    if (m.lens35 != null && !(Number.isFinite(m.lens35) && m.lens35 > 0 && m.lens35 <= 10000)) throw new Error('Invalid lens details.');
     if (m.drone != null) {
       const d = m.drone, finite = v => typeof v === 'number' && Number.isFinite(v);
       if (typeof d !== 'object' || !finite(d.relativeAltitude) || Math.abs(d.relativeAltitude) > 10000 || !finite(d.focal35) || d.focal35 <= 0 || d.focal35 > 2000 ||
-        (d.takeoff != null && (!finite(d.takeoff) || Math.abs(d.takeoff) > 500)) || [d.scaled, d.oblique].some(v => v != null && typeof v !== 'boolean') ||
+        (d.zoom != null && !(finite(d.zoom) && d.zoom >= 1 && d.zoom <= 100)) || (d.takeoff != null && (!finite(d.takeoff) || Math.abs(d.takeoff) > 500)) || [d.scaled, d.oblique].some(v => v != null && typeof v !== 'boolean') ||
         [d.make, d.model].some(v => v != null && (typeof v !== 'string' || v.length > 100))) throw new Error('Invalid drone scale details.');
     }
     if (typeof image.preview !== 'string' || (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image.preview) && !/^demo\/[a-z0-9-]+\.(jpg|jpeg|png|webp)$/i.test(image.preview))) throw new Error('Invalid project preview.');
@@ -86,5 +89,7 @@ export function mergeLibrary(existing, incoming) {
 }
 
 export function isOriginalReattachment(previous, uploaded) {
-  return !!previous && !previous.read && previous.name === uploaded.name && previous.meta.width === uploaded.meta.width && previous.meta.height === uploaded.meta.height && (previous.sizeBytes == null || previous.sizeBytes === uploaded.sizeBytes) && (!previous.sampleFingerprint || previous.sampleFingerprint === uploaded.sampleFingerprint);
+  // A straightened photo has a new shape, so compare the shape of the photo it was made from.
+  const shape = previous?.meta?.ruler?.straightened || previous?.meta;
+  return !!previous && !previous.read && previous.name === uploaded.name && shape.width === uploaded.meta.width && shape.height === uploaded.meta.height && (previous.sizeBytes == null || previous.sizeBytes === uploaded.sizeBytes) && (!previous.sampleFingerprint || previous.sampleFingerprint === uploaded.sampleFingerprint);
 }

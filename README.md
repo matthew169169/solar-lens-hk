@@ -2,6 +2,12 @@
 
 A working, browser-based solar-photo comparison tool. Upload an older and newer aerial photo, run local AI segmentation, review solar areas, compare panel-count estimates and net area, and export WGS84 locations.
 
+## Real panel size from any photo · v3.2
+
+Mark the 4 corners of one panel whose real size you know. The app then gives every other panel in the photo a real area and a length × width, for drone photos and for ordinary photos with no scale. Photos taken at an angle are straightened first. If enough solar modules are visible, the app reads the scale from their standard sizes by itself.
+
+In tests, angled photos came within 3–4% per roof group of the same roofs seen from straight above, and the automatic module scale was within 10% in length on 57 of 59 photos. The same study found that the station Y values below are probably about twice too high at most stations, because 13 × 8 m is close to a whole roof and YOLO often outlines half of one. See the [v3.2 notes](docs/releases/v3.2.md) and the [study](research/known-panel/README.md).
+
 ## One detector and one trained Y per station · v3.1
 
 Every photo, survey or drone, is scanned by the same YOLO model. The app adds up the area it outlines and multiplies the sum by one trained factor for the station:

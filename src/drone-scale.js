@@ -26,9 +26,18 @@ export function readDroneMetadata(buffer) {
   if (relativeAltitude == null || !exif?.focal35) return null;
   return {
     make: exif.make || '', model: exif.model || '', focal35: exif.focal35, focalMm: exif.focalMm ?? null,
-    imageWidth: exif.width ?? null, imageHeight: exif.height ?? null, relativeAltitude,
+    ...(exif.zoom > 1 && exif.zoom <= 100 && { zoom: exif.zoom }), imageWidth: exif.width ?? null, imageHeight: exif.height ?? null, relativeAltitude,
     gimbalPitch: xmp('GimbalPitchDegree'),
   };
+}
+
+// DJI keeps the full lens in the focal length when it zooms digitally, so the zoom narrows the view further.
+export const lensOf = drone => drone.focal35 * (drone.zoom || 1);
+
+// 35 mm-equivalent lens of any photo that records it, for straightening photos taken at an angle.
+export function readLens(buffer) {
+  const drone = readDroneMetadata(buffer);
+  return drone ? lensOf(drone) : readExif(new DataView(buffer))?.focal35 ?? null;
 }
 
 // Camera position, used once to pick the location and its factor Y. It is never stored or exported.
@@ -70,7 +79,7 @@ function readExif(view) {
       const g = ifd0.get(0x8825) ? entries(ifd0.get(0x8825)) : new Map(), sign = (ref, minus) => String(ref).toUpperCase() === minus ? -1 : 1;
       const lat = sign(g.get(1), 'S') * g.get(2), lon = sign(g.get(3), 'W') * g.get(4);
       const positive = v => Number.isFinite(v) && v > 0 ? v : null;
-      return { make: ifd0.get(0x010f), model: ifd0.get(0x0110), focalMm: positive(sub.get(0x920a)), focal35: positive(sub.get(0xa405)),
+      return { make: ifd0.get(0x010f), model: ifd0.get(0x0110), focalMm: positive(sub.get(0x920a)), focal35: positive(sub.get(0xa405)), zoom: positive(sub.get(0xa404)),
         width: positive(sub.get(0xa002)), height: positive(sub.get(0xa003)), gps: Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null };
     }
     at = end;
@@ -84,7 +93,7 @@ export const heightAboveRoofs = (drone, takeoff = 0) => drone.relativeAltitude +
 export function droneGsd(drone, width, takeoff = 0) {
   const height = heightAboveRoofs(drone, takeoff);
   if (!(height >= MIN_HEIGHT_M) || !(drone.focal35 > 0) || !(width > 0)) return null;
-  return height * FRAME_WIDTH_MM / (drone.focal35 * width);
+  return height * FRAME_WIDTH_MM / (lensOf(drone) * width);
 }
 
 // A photo that was resized keeps its scale; a cropped one does not, so require the recorded shape.
@@ -112,7 +121,7 @@ export function applyDroneScale(meta, takeoff = 0, { oblique = false } = {}) {
 export function takeoffFromArea(drone, width, pixels, area) {
   if (!(pixels > 0) || !(area > 0)) throw new Error('Choose an outlined area and enter its real size in m².');
   const gsd = Math.sqrt(area / pixels);
-  const height = gsd * drone.focal35 * width / FRAME_WIDTH_MM;
+  const height = gsd * lensOf(drone) * width / FRAME_WIDTH_MM;
   return checkTakeoff(Math.round((height - drone.relativeAltitude) * 10) / 10);
 }
 
