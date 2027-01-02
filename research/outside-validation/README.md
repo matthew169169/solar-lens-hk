@@ -1,6 +1,6 @@
 # Validation on outside data, and which values to adjust
 
-2 January 2027 · app version 3.2 · no values changed yet
+2 January 2027 · tested on app version 3.2 · the module size and the 13 × 8 m text were corrected in 3.2.1, station Y is unchanged
 
 **Question.** How does the app perform on panels that are not from this project, and do its values need adjusting?
 
@@ -50,6 +50,16 @@ HAECO is right today only because its continuous arrays count at their own size 
 ## Automatic module size
 
 The Chinese photos were grouped in sets of 12 to imitate one wide photo. Of 38 sets, 19 passed the app's trust limits, but only 8 of those were within 10% in length. The others were 10–21% too long, which is 21–46% in area. Panels on tilted racks look shorter from above and match another standard module. The high agreement score does not reveal this. The Hong Kong figure in 3.2 (57 of 59 within 10%) came from the photos used to choose the limits.
+
+**What 3.2.1 changes.** Tilt also changes the shape a module seems to have. The app now accepts a result only if the typical module looks 1.58–1.76 times as long as it is wide. Results within 10% in length:
+
+| | Accepted by the shape rule | Refused by it |
+| --- | --- | --- |
+| Hong Kong, known scale | 43 of 44 | 14 of 15 |
+| China, sets of 12 photos | 6 of 6 | 2 of 13 |
+| France, random sets of 12 photos | 53%, up to about 23% too long | 24% |
+
+The range was chosen on the Hong Kong and Chinese photos. France is the independent check, and a hard one, because each set mixes many pitched roofs. The rule helps but does not solve the problem, so the app now calls these sizes rough and asks for a marked panel. The cost is small here: by the stored module shapes, 4 of 24 Hong Kong photos that got an automatic scale with theirs removed no longer would.
 
 ## Detector settings
 
