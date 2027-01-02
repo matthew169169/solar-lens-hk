@@ -268,10 +268,10 @@ function renderSizeNote(image, now, unscaled) {
   else if (image && !state.busy && pixelAreaM2(image.meta) == null) { text = `This photo has no scale, so real sizes are unknown. Mark the 4 corners of one panel you know (${sizeText()}), and every other panel is measured from it.${image.meta.drone?.oblique ? ' It also works for this angled view.' : ''}`; action = ['Mark a known panel', startMarking]; }
   else if (own && module && ruler?.kind !== 'modules' && !state.busy) {
     const area = now.measured / own * module, agree = Math.abs(area / now.plan - 1) <= .15, { matched } = image.run.modules;
-    text = `Check from the solar modules: ${number(matched)} module grids in this photo put the outlined area at ${number(area)} m². ${agree ? `That agrees with ${number(now.plan)} m².` : ruler ? `Your panel gives ${number(now.plan)} m². Check its corners and size.` : `Y gives ${number(now.plan)} m² because it counts each known panel group as ${sizeText()}.`}`;
+    text = `Rough check from the solar modules: ${number(matched)} module grids in this photo put the outlined area at ${number(area)} m². ${agree ? `That agrees with ${number(now.plan)} m².` : ruler ? `Your panel gives ${number(now.plan)} m². Check its corners and size.` : `Y gives ${number(now.plan)} m² because it counts each known panel group as ${sizeText()}.`}`;
     if (ruler) action = [ruler.sets === 'scale' ? 'Remove this scale' : 'Use the station’s Y', removeRuler];
-    if (!agree && !ruler?.straightened) action = ['Use the module size', () => { editImage('module size', image, { meta: withRuler(image.meta, { kind: 'modules', gsd: image.run.modules.gsd, matched }) }); toast('Real sizes now come from the solar modules in this photo.'); }];
-  } else if (ruler && !state.busy) { text = ruler.straightened ? `Photo straightened from about ${number(ruler.straightened.tilt)}° off vertical, using ${rulerText(ruler)}. Sizes are right for roofs at about that panel's height.` : ruler.kind === 'panel' ? `Every panel in this photo is measured from ${rulerText(ruler)}. Roofs much higher or lower than it read too large or too small.` : `Sizes come from ${rulerText(ruler)}, usually within 10% in length. Mark a panel you know for a firmer scale.`; action = [ruler.sets === 'scale' ? 'Remove this scale' : 'Use the station’s Y', removeRuler]; }
+    if (!agree && !ruler?.straightened) action = ['Use the module size', () => { editImage('module size', image, { meta: withRuler(image.meta, { kind: 'modules', gsd: image.run.modules.gsd, matched }) }); toast('Real sizes are now a rough estimate from the solar modules in this photo.'); }];
+  } else if (ruler && !state.busy) { text = ruler.straightened ? `Photo straightened from about ${number(ruler.straightened.tilt)}° off vertical, using ${rulerText(ruler)}. Sizes are right for roofs at about that panel's height.` : ruler.kind === 'panel' ? `Every panel in this photo is measured from ${rulerText(ruler)}. Roofs much higher or lower than it read too large or too small.` : `Rough sizes, from ${rulerText(ruler)}. Areas can read up to about 50% too large where panels are tilted, so mark a panel you know to be sure.`; action = [ruler.sets === 'scale' ? 'Remove this scale' : 'Use the station’s Y', removeRuler]; }
   box.hidden = !text; if (!text) return;
   $('#size-text').textContent = text; $('#size-action').hidden = !action;
   if (action) { $('#size-action').textContent = action[0]; $('#size-action').onclick = action[1]; }
@@ -614,7 +614,7 @@ async function scanPhoto(image,source,progress,cancelled){
       if(again.features.length){const better=await read(again.features,'Reading the solar modules…');if(trusted(better))check=better;result=again;meta=withRuler(meta,{kind:'modules',gsd:check.gsd,matched:check.matched});}
     }
   }
-  if(check)result.run.modules={gsd:check.gsd,matched:check.matched,groups:check.groups,margin:+check.margin.toFixed(2),trusted:trusted(check)};
+  if(check)result.run.modules={gsd:check.gsd,matched:check.matched,groups:check.groups,margin:+check.margin.toFixed(2),shape:+check.shape.toFixed(2),trusted:trusted(check)};
   return {result,meta};
 }
 async function runDetection({index=state.active,scope=$('#scan-scope').value}={}) {

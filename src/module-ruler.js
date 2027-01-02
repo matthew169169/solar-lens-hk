@@ -4,8 +4,11 @@
 export const GAP_M = .02;
 export const MODULES = [[.992, 1.65], [1.002, 1.69], [1.038, 1.755], [1.134, 1.722], [.992, 1.96], [1.038, 2.094], [1.134, 2.278]];
 const LOG = MODULES.map(s => s.map(v => Math.log(v + GAP_M))), SIGMA = .025, MIN_LAG = 5, MAX_SIDE = 1200, MAX_REGIONS = 60, ROWS = 160;
-// Of the 59 surveys and drone photos that pass both limits, 97% were within 10% of their known scale in length.
-export const MIN_MATCHED = 5, MIN_MARGIN = 1.2;
+// A tilted module looks shorter from above and can match another standard size, which makes everything read too
+// large. Only grids with the shape of a module seen flat are accepted. Of those, 43 of 44 in
+// Hong Kong and 6 of 6 in China were within 10% in length, but only half of the French ones, so the app calls
+// these sizes rough (research/outside-validation).
+export const MIN_MATCHED = 5, MIN_MARGIN = 1.2, FLAT_SHAPE = [1.58, 1.76];
 
 // Smallest rectangle around a ring: centre, sides (long first) and the long side's direction.
 export function boundingRectangle(ring) {
@@ -72,9 +75,10 @@ export function fitScale(pitches) {
   let best = 0, second = 1e-6;
   scores.forEach((s, i) => { if (s > scores[best]) best = i; });
   scores.forEach((s, i) => { if (Math.abs(at(i) - at(best)) > .05) second = Math.max(second, s); });
-  return { gsd: Math.exp(at(best)), matched: logs.filter(p => near(at(best), p) > .3).length, groups: pitches.length, margin: scores[best] / second };
+  const shapes = pitches.map(p => p.long / p.short).sort((a, b) => a - b), mid = shapes.length >> 1;
+  return { gsd: Math.exp(at(best)), shape: shapes.length % 2 ? shapes[mid] : (shapes[mid - 1] + shapes[mid]) / 2, matched: logs.filter(p => near(at(best), p) > .3).length, groups: pitches.length, margin: scores[best] / second };
 }
-export const trusted = check => !!check && check.matched >= MIN_MATCHED && check.margin >= MIN_MARGIN;
+export const trusted = check => !!check && check.matched >= MIN_MATCHED && check.margin >= MIN_MARGIN && check.shape >= FLAT_SHAPE[0] && check.shape <= FLAT_SHAPE[1];
 
 // Measure the module grid in a photo's own pixels. image.read is the original photo's reader.
 export async function measureModules(image, features, { cancelled = () => false, budgetMs = 20000 } = {}) {

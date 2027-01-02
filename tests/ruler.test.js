@@ -105,6 +105,10 @@ test('the solar-module grid gives the scale of a photo that has none', async () 
   assert.ok(!trusted(await measureModules(image, features.slice(0, 2))), 'two groups are not enough');
   assert.equal(await measureModules(image, features, { cancelled: () => true }), null);
   assert.equal(fitScale([]), null);
+  // Modules of 0.99 × 1.65 m tilted 23° look 1.52 m long and match a 1.13 × 1.72 m module very well, 14% too large. Their shape gives them away.
+  const seen = tilt => fitScale(Array.from({ length: 12 }, (_, i) => ({ short: (.992 + GAP_M) / gsd * (1 + (i % 3 - 1) * .005), long: (1.65 + GAP_M) * Math.cos(tilt * Math.PI / 180) / gsd, weight: 1 })));
+  const tilted = seen(23); assert.ok(tilted.gsd / gsd > 1.08 && tilted.matched === 12 && tilted.margin > 1.2, JSON.stringify(tilted)); assert.ok(!trusted(tilted));
+  const flat = seen(0); near(flat.gsd / gsd, 1, .02); near(flat.shape, 1.65, .01);
 });
 
 test('two or three modules side by side are not read as one', () => {
