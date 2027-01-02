@@ -44,10 +44,11 @@ export function comparisonQuality(images) {
 
 // YOLO sees every photo at 0.15 m per pixel, the resolution Y was trained at, and never upsampled.
 // Without a scale, plain photos use a 1,536 px long edge and TIFFs assume a 750 m survey tile.
-export function scanWorkload(meta, sourceScale = 1, name = '') {
+export const ASSUMED_EDGE = 1536;
+export function scanWorkload(meta, sourceScale = 1, name = '', edge = ASSUMED_EDGE) {
   const area = centerPixelArea(meta);
   const nativeGsd = area > 0 ? Math.sqrt(area) : null;
-  const requested = nativeGsd ? MODEL.workingGsd / nativeGsd : Math.max(meta.width, meta.height) / (/\.tiff?$/i.test(name) ? 5000 : 1536);
+  const requested = nativeGsd ? MODEL.workingGsd / nativeGsd : Math.max(meta.width, meta.height) / (/\.tiff?$/i.test(name) ? 5000 : edge);
   const scale = Math.max(sourceScale, requested, 1);
   return { scale, nativeGsd, tiles: Math.ceil(meta.width / (512 * scale)) * Math.ceil(meta.height / (512 * scale)), workingGsdM: nativeGsd ? nativeGsd * scale : null };
 }

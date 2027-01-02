@@ -12,9 +12,12 @@ import { isOriginalStudy, shouldStoreStudy, planLibraryCleanup } from './library
 import { openDatabase, readRecords, writeRecords, archiveRecords, restoreRecord, forgetRemoved } from './library-storage.js';
 import { summary, cachedGeojson } from './measurement-cache.js';
 import clipping from 'polygon-clipping';
-import { planScan, commitScan, previewDimensions, scanWorkload, comparisonQuality } from './scan-plan.js';
-import { openImage, prepareDetectionImage, releaseImage } from './imagery.js';
-import { applyDroneScale, droneGsd, heightAboveRoofs, takeoffFromArea, checkTakeoff, rememberTakeoff } from './drone-scale.js';
+import { planScan, commitScan, previewDimensions, scanWorkload, comparisonQuality, ASSUMED_EDGE } from './scan-plan.js';
+import { openImage, prepareDetectionImage, releaseImage, straightenImage } from './imagery.js';
+import { rulerFrom, PRESETS, DEFAULT_LENS, MARK_ERROR_PX, checkSize } from './ruler.js';
+import { measureModules, trusted } from './module-ruler.js';
+import { withRuler, withoutRuler, modulePixelArea } from './real-size.js';
+import { applyDroneScale, droneGsd, lensOf, heightAboveRoofs, takeoffFromArea, checkTakeoff, rememberTakeoff } from './drone-scale.js';
 import { LOCATIONS, OTHER, locationById, factorOf, currentFactor, panelSize, placeY, placeRange, trainedPanels, setCustomY, checkY, yFromKnown, withLocation, nearestLocation, datedWarning } from './factor.js';
 import { detect, cancelDetection, MIN_REGION_M2 } from './detector.js';
 import { measure, centroid, polygonArea, geojson, compareCoverage, csvCell, pixelAreaM2, location } from './geometry.js';
@@ -187,14 +190,16 @@ function renderMetrics() {
   const trend = (a, b) => comparable && a != null && b != null && b < a ? ' decrease' : '';
   const factor = current?.meta.factor, place = locationById(factor?.location);
   const yText = factor ? showY(factor.y) : '—';
-  const yNote = !factor ? 'Load a photo first' : `${place?.title || 'Other place'}${factor.source === 'yours' ? ' · your Y' : ''}`;
-  const yRange = factor?.source === 'trained' && place?.error ? `typical error ${number(place.error * 100)}%` : '';
+  const ruler = current?.meta.ruler;
+  const yNote = ruler ? `${ruler.sets === 'scale' ? 'Scale set from' : 'From'} ${rulerText(ruler)}` : !factor ? 'Load a photo first' : `${place?.title || 'Other place'}${factor.source === 'yours' ? ' · your Y' : ''}`;
+  const yRange = ruler?.spread ? `marking error about ±${number(Math.max(.01, ruler.spread) * 100)}%` : factor?.source === 'trained' && place?.error ? `typical error ${number(place.error * 100)}%` : '';
   $('#metrics').innerHTML = `
   <article class="metric-card"><div class="metric-top"><span>Area in the image</span>${icon('scan')}</div><div class="metric-value">${unscaled ? number(now.coverage, 2) : number(now?.measured)} <small>${unscaled ? '%' : 'm²'}</small></div><div class="metric-compare"><span>${number(now?.arrays)} regions YOLO outlined${now?.reviewed ? ` · ${number(now.reviewed)} reviewed` : ''}</span></div></article>
   <article class="metric-card"><b class="sign" aria-hidden="true">×</b><div class="metric-top"><span>Factor Y</span>${icon('pin')}</div><div class="metric-value">${yText}</div><div class="metric-compare"><span>${esc(yNote)}</span><span>${yRange}</span></div></article>
   <article class="metric-card result"><b class="sign" aria-hidden="true">=</b><div class="metric-top"><span>Real panel area</span>${icon('layers')}</div><div class="metric-value">${unscaled ? number(now.realCoverage, 2) : number(now?.plan)} <small>${unscaled ? '% of photo' : 'm²'}</small></div><div class="metric-compare">${unscaled ? '<span>Set the photo scale for m²</span>' : `<span class="metric-change${trend(older?.plan, newer?.plan)}">${esc(areaChange)}</span><span>${comparable || now?.plan == null ? `${other}: ${number(old?.plan)} m²` : `≈ ${number(now.plan / panelSize().reduce((a, b) => a * b))} panels of ${sizeText()}`}</span>`}</div></article>
   <article class="metric-card"><div class="metric-top"><span>${now?.estimated === false && now?.arrays ? 'Counted modules' : 'Estimated modules'}</span>${icon('grid')}</div><div class="metric-value">${displayCount(now)}</div><div class="metric-compare"><span class="metric-change${trend(older?.count, newer?.count)}">${esc(change)}</span><span>${other}: ${displayCount(old)}</span></div></article>`;
-  const warning = !now || !current ? '' : current.run?.model && !trainedRun(current.run) ? 'These outlines come from an earlier detector. Attach the original photo and scan again.' : unscaled ? '' : datedWarning(current) || (place?.weak && factor.source === 'trained' ? `Y for ${place.title} is weak: it rests on ${number(trainedPanels(place))} panels, and most of what YOLO outlines there is air-conditioning plant, glass and road markings. Review the regions before using the total.` : factor.location === OTHER.id ? `This photo is not near a trained location, so it uses the typical Y (${showY(factor.y)}). Choose its location, or train Y from a panel you know.` : '');
+  const warning = !now || !current ? '' : current.run?.model && !trainedRun(current.run) ? ruler ? '' : 'These outlines come from an earlier detector. Attach the original photo and scan again.' : unscaled || ruler ? '' : datedWarning(current) || (place?.weak && factor.source === 'trained' ? `Y for ${place.title} is weak: it rests on ${number(trainedPanels(place))} panels, and most of what YOLO outlines there is air-conditioning plant, glass and road markings. Review the regions before using the total.` : factor.location === OTHER.id ? `This photo is not near a trained location, so it uses the typical Y (${showY(factor.y)}). Choose its location, or train Y from a panel you know.` : '');
+  renderSizeNote(current, now, unscaled);
   $('#factor-note').hidden = !warning; $('#factor-note').textContent = warning;
   $('#workspace-status').textContent=state.busy?'DETECTION RUNNING':!now?'READY TO SCAN':!now.arrays?'NO CANDIDATES · CHECK FOR MISSED PANELS':now.reviewed===now.arrays?'ALL INCLUDED AREAS REVIEWED':'AI CANDIDATES · REVIEW REQUIRED';
   $('#sync-views').disabled = !coverage.ok;
@@ -206,8 +211,9 @@ function renderMetrics() {
   $('#scan-target').disabled = state.busy || !state.images.some(Boolean);
   $('#scan-scope').disabled = state.busy;
   const chosen = current?.meta.factor?.location || '';
-  $('#location-select').innerHTML = current ? [...LOCATIONS, OTHER].map(l => `<option value="${esc(l.id)}" ${l.id === chosen ? 'selected' : ''}>${esc(l.title)} · Y ${showY(factorOf(l.id).y)}</option>`).join('') : '<option value="">Add a photo first</option>';
-  $('#location-select').disabled = $('#train-factor').disabled = state.busy || !current;
+  $('#location-select').innerHTML = current ? [...LOCATIONS, OTHER].map(l => `<option value="${esc(l.id)}" ${l.id === chosen ? 'selected' : ''}>${esc(l.title)}${ruler ? '' : ` · Y ${showY(factorOf(l.id).y)}`}</option>`).join('') : '<option value="">Add a photo first</option>';
+  $('#location-select').disabled = $('#mark-panel').disabled = state.busy || !current;
+  $('#train-factor').disabled = state.busy || !current || !!ruler;
   const issue = selectedIssue();
   const runLabel = state.busy ? 'Detecting…' : issue?.action === 'attach' ? 'Attach original to rescan'
     : $('#scan-scope').value === 'both' ? 'Detect both loaded photos' : 'Detect current photo';
@@ -236,7 +242,7 @@ function renderMetrics() {
   } else if (now) {
     const coverageText = unscaled ? 'Image scale unknown' : (now.coverage > 0 && now.coverage < 0.005 ? '<0.01' : number(now.coverage, 2)) + '% of image pixels included';
     const drone = current.meta.drone && (unscaled || current.meta.georefSource === 'approximate drone scale') ? droneScaleText(current.meta) : '';
-    const guidance = drone ? ' · ' + drone : unscaled ? ' · Area needs a calibrated orthophoto' : '';
+    const guidance = drone ? ' · ' + drone : unscaled ? ' · Mark a known panel to measure it' : '';
     $('#results-for').textContent += ' · ' + coverageText + guidance;
   }
   if (run && detectorLabel) {
@@ -251,6 +257,120 @@ function renderMetrics() {
   updateHistory();
   $('#assumptions').innerHTML = `${icon('info')}<span>${state.settings.tilt === '' ? 'Tilt unknown: estimated panel counts are unavailable.' : `Panels ≈ real area ÷ module area, with an assumed ${esc(state.settings.tilt)}° tilt and ${esc(state.settings.moduleArea)} m² per panel.`} AI outlines need review. Enter verified counts below to replace estimates.</span>`;
 }
+const tracing = () => state.tool === 'draw' || state.tool === 'mark';
+const sizeOf = (m, before = '', after = '') => m.length ? `${before}${number(m.length, 1)} × ${number(m.width, 1)} m${after}` : '';
+function rulerText(r) { return r.kind === 'panel' ? `your ${r.size.map(v => +v.toFixed(2)).join(' × ')} m panel` : `${number(r.matched)} solar-module grids`; }
+// One line on how real sizes were found, what to do when they are unknown, and what the solar modules say.
+function renderSizeNote(image, now, unscaled) {
+  const box = $('#size-note'), marking = state.tool === 'mark', ruler = image?.meta.ruler, module = modulePixelArea(image), own = now?.measured && pixelAreaM2(image.meta);
+  let text = '', action = null;
+  if (marking) { text = state.markZoomed ? `Click corner ${Math.min(4, state.drawing.length + 1)} of 4 of the known panel. Scroll or use + and − to zoom; drag to move the photo.` : 'Click the panel you know. The photo zooms in so you can mark its 4 corners exactly.'; action = ['Cancel', cancelMarking]; }
+  else if (image && !state.busy && pixelAreaM2(image.meta) == null) { text = `This photo has no scale, so real sizes are unknown. Mark the 4 corners of one panel you know (${sizeText()}), and every other panel is measured from it.${image.meta.drone?.oblique ? ' It also works for this angled view.' : ''}`; action = ['Mark a known panel', startMarking]; }
+  else if (own && module && ruler?.kind !== 'modules' && !state.busy) {
+    const area = now.measured / own * module, agree = Math.abs(area / now.plan - 1) <= .15, { matched } = image.run.modules;
+    text = `Check from the solar modules: ${number(matched)} module grids in this photo put the outlined area at ${number(area)} m². ${agree ? `That agrees with ${number(now.plan)} m².` : ruler ? `Your panel gives ${number(now.plan)} m². Check its corners and size.` : `Y gives ${number(now.plan)} m² because it counts each known panel group as ${sizeText()}.`}`;
+    if (ruler) action = [ruler.sets === 'scale' ? 'Remove this scale' : 'Use the station’s Y', removeRuler];
+    if (!agree && !ruler?.straightened) action = ['Use the module size', () => { editImage('module size', image, { meta: withRuler(image.meta, { kind: 'modules', gsd: image.run.modules.gsd, matched }) }); toast('Real sizes now come from the solar modules in this photo.'); }];
+  } else if (ruler && !state.busy) { text = ruler.straightened ? `Photo straightened from about ${number(ruler.straightened.tilt)}° off vertical, using ${rulerText(ruler)}. Sizes are right for roofs at about that panel's height.` : ruler.kind === 'panel' ? `Every panel in this photo is measured from ${rulerText(ruler)}. Roofs much higher or lower than it read too large or too small.` : `Sizes come from ${rulerText(ruler)}, usually within 10% in length. Mark a panel you know for a firmer scale.`; action = [ruler.sets === 'scale' ? 'Remove this scale' : 'Use the station’s Y', removeRuler]; }
+  box.hidden = !text; if (!text) return;
+  $('#size-text').textContent = text; $('#size-action').hidden = !action;
+  if (action) { $('#size-action').textContent = action[0]; $('#size-action').onclick = action[1]; }
+}
+function drawDraft() {
+  if (!tracing()) return;
+  const points = state.drawing, shape = state.tool === 'mark' && points.length === 4 ? [...points, points[0]] : points;
+  $(`[data-draft="${state.active}"]`)?.setAttribute('points', shape.map(p => p.join(',')).join(' '));
+  $(`[data-marks="${state.active}"]`)?.setAttribute('d', points.map(p => `M${p.join(',')}h.001`).join(''));
+}
+function cancelMarking() { state.tool = 'select'; state.drawing = []; render(); }
+function startMarking() {
+  const im = state.images[state.active]; if (!im || state.busy) return;
+  if (im.meta.ruler?.straightened && !removeRuler()) return;
+  state.tool = 'mark'; state.drawing = []; state.markError = 0; state.markZoomed = viewBox(state.active)[2] < im.meta.width / 3; render(); $('#images-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+// The first click picks the panel and zooms to it; the next four are its corners.
+function markCorner(index, svg, p, e) {
+  const im = state.images[index], { width, height } = im.meta, slack = .02 * Math.max(width, height);
+  if (e.detail > 1 || p[0] < -slack || p[1] < -slack || p[0] > width + slack || p[1] > height + slack) return;
+  if (!state.markZoomed) {
+    // Room for a whole roof around the nearest outline: one roof is often outlined as two halves.
+    const near = im.features.filter(f => !f.excluded).map(({ rings: [ring] }) => { const [x, y] = [0, 1].map(k => ring.map(q => q[k])), x0 = Math.min(...x), x1 = Math.max(...x), y0 = Math.min(...y), y1 = Math.max(...y); return { size: Math.max(x1 - x0, y1 - y0), away: Math.hypot(Math.max(x0 - p[0], 0, p[0] - x1), Math.max(y0 - p[1], 0, p[1] - y1)) }; }).sort((a, b) => a.away - b.away)[0];
+    const w = Math.min(width, Math.max(width / 40, near && near.away < near.size ? near.size * 4.5 : width / 4)), h = w * height / width;
+    state.markZoomed = true; state.views[index] = [p[0] - w / 2, p[1] - h / 2, w, h]; refreshView(index);
+    return renderMetrics();
+  }
+  state.markError = Math.max(state.markError, .75 / svg.getScreenCTM().a);
+  state.drawing.push([Math.max(0, Math.min(width, p[0])), Math.max(0, Math.min(height, p[1]))]);
+  drawDraft(); renderMetrics(); if (state.drawing.length === 4) openRuler();
+}
+// Back to the photo as it was before the ruler. A reopened straightened photo needs its original file.
+function removeRuler() {
+  const im = state.images[state.active]; if (!im?.meta.ruler || state.busy) return false;
+  if (im.meta.ruler.straightened && !im.base) { toast(`Upload the original ${im.name} again to change its known panel.`); return false; }
+  if (im.meta.ruler.straightened) { state.views[state.active] = null; state.selected = null; editImage('remove known panel', im, { ...im.base, base: undefined }); }
+  else editImage('remove known panel', im, { meta: withoutRuler(im.meta) });
+  return true;
+}
+let rulerOutline = null;
+function openRuler(feature = null) {
+  const im = state.images[state.active]; if (!im || state.busy) return;
+  rulerOutline = feature; const done = im.meta.ruler?.straightened, size = im.meta.ruler?.size || [...panelSize()].sort((a, b) => b - a);
+  if (done && !feature && state.drawing.length !== 4) { toast(`This photo was straightened from ${rulerText(im.meta.ruler)}. Choose Mark a known panel to start again.`); return; }
+  $('#ruler-kind').innerHTML = PRESETS.map(p => `<option value="${p.id}">${esc(p.title)}${p.size ? ` · ${p.size.join(' × ')} m` : p.id === 'panel' ? ` · ${sizeText()}` : ''}</option>`).join('');
+  $('#ruler-kind').value = 'panel'; [$('#ruler-length').value, $('#ruler-width').value] = size;
+  $('#ruler-view').value = feature ? 'down' : 'auto'; $('#ruler-view').disabled = !!feature; $('#ruler-lens').value = im.meta.lens35 ? +im.meta.lens35.toFixed(1) : ''; $('#ruler-swap').checked = false;
+  $('#ruler-what').textContent = feature ? `Outline ${feature.id} is the known panel.` : 'The 4 corners you marked are the known panel.';
+  showRuler(); $('#ruler-dialog').showModal();
+}
+function rulerPlan() {
+  const im = state.images[state.active], size = checkSize([$('#ruler-length').value, $('#ruler-width').value]).sort((a, b) => b - a);
+  if (rulerOutline) return { view: 'down', size, gsd: Math.sqrt(size[0] * size[1] / polygonArea(rulerOutline.rings)) };
+  return rulerFrom(im.meta, state.drawing, size, { view: $('#ruler-view').value, lens35: Number($('#ruler-lens').value) || null, swap: $('#ruler-swap').checked, markError: Math.max(MARK_ERROR_PX, state.markError || 0) });
+}
+function showRuler() {
+  const im = state.images[state.active]; let plan = null, text, warning = '';
+  try {
+    plan = rulerPlan(); const real = plan.size[0] * plan.size[1];
+    if (plan.view === 'angle') {
+      text = `Taken about ${number(plan.tilt)}° off vertical. The app straightens the photo into a top-down view, then finds and measures every panel. Lens ${number(plan.lens)} mm${plan.lensAssumed ? ' (assumed: this photo does not record it)' : ''}.`;
+      warning = !im.read ? `Upload the original ${im.name} again first. A saved preview cannot be straightened.` : plan.error > Math.max(4, .03 * Math.sqrt(plan.size[0] * plan.size[1]) / plan.gsd) ? 'These corners do not fit that size seen from one camera. Check the size, the corners or the lens.' : plan.tilt > 65 ? 'This view is very flat. Only roofs close to the panel will be reliable.' : '';
+      if (!im.read) plan = null;
+    } else {
+      const meta = withRuler(im.meta, { kind: 'panel', gsd: plan.gsd, size: plan.size }), s = summary(im, state.settings);
+      text = meta.ruler.sets === 'scale' ? `Straight-down photo: ${number(plan.gsd, 4)} m per pixel, so it covers about ${number(plan.gsd ** 2 * im.meta.width * im.meta.height)} m².` : `The photo's own scale makes this panel ${number(real / meta.factor.y, 1)} m². It is really ${number(real, 1)} m², so Y = ${showY(meta.factor.y)}.${s?.measured ? ` Real panel area in this photo: ${number(s.measured)} × ${showY(meta.factor.y)} = ${number(s.measured * meta.factor.y)} m².` : ''}`;
+      checkY(meta.factor.y);
+      if (plan.residual > .08) warning = `The corners are not in the shape of ${plan.size.join(' × ')} m. Check the size, or choose “At an angle” if the photo is tilted.`;
+    }
+    if (plan?.spread > .05 && !warning) warning = `This panel is small in the photo, so marking it could be about ${number(plan.spread * 100)}% off in area. Zoom in, or use a larger one.`;
+  } catch (e) { text = e.message; plan = null; }
+  $('#ruler-result').textContent = text; $('#ruler-warning').textContent = warning; $('#ruler-warning').hidden = !warning;
+  $('#ruler-angle').hidden = !(plan?.view === 'angle' || $('#ruler-view').value === 'angle'); $('#ruler-lens').placeholder = `${DEFAULT_LENS} if unknown`;
+  $('#ruler-apply').disabled = !plan; $('#ruler-again').hidden = !!rulerOutline; return plan;
+}
+for (const id of ['ruler-length', 'ruler-width', 'ruler-lens']) $('#' + id).oninput = () => { if (id !== 'ruler-lens') $('#ruler-kind').value = 'other'; showRuler(); };
+for (const id of ['ruler-view', 'ruler-swap']) $('#' + id).onchange = showRuler;
+$('#ruler-kind').onchange = e => { const size = e.target.value === 'panel' ? [...panelSize()].sort((a, b) => b - a) : PRESETS.find(p => p.id === e.target.value).size; if (size) [$('#ruler-length').value, $('#ruler-width').value] = size; showRuler(); };
+$('#ruler-again').onclick = () => { $('#ruler-dialog').close(); startMarking(); };
+$('#ruler-dialog').addEventListener('close', () => { if (state.tool === 'mark' && state.drawing.length === 4) cancelMarking(); });
+$('#mark-panel').onclick = () => state.tool === 'mark' ? cancelMarking() : startMarking();
+$('#ruler-apply').onclick = async () => {
+  const index = state.active, im = state.images[index], plan = showRuler(); if (!plan || state.busy) return;
+  const details = { kind: 'panel', gsd: plan.gsd, size: plan.size, ...(plan.corners && { corners: plan.corners }), ...(plan.spread && { spread: plan.spread }) };
+  state.tool = 'select'; state.drawing = []; $('#ruler-dialog').close();
+  if (plan.view === 'down') {
+    const meta = withRuler(im.meta, details); editImage('known panel', im, { meta });
+    if (meta.ruler.sets === 'scale' && im.read) return runDetection({ index, scope: 'current' });
+    return toast(`Every panel in this photo is now measured from ${rulerText(meta.ruler)}.`);
+  }
+  const epoch = workspaceEpoch; state.busy = true; render(); $('#progress').hidden = false; $('#cancel').hidden = true; $('#progress-text').textContent = `Straightening ${im.name}…`;
+  try {
+    const changes = await straightenImage(im, plan, p => { $('#progress-value').value = p; $('#progress-percent').textContent = `${Math.round(p * 100)}%`; });
+    state.busy = false; if (epoch !== workspaceEpoch || state.images[index] !== im) return;
+    state.views[index] = null; state.selected = null; editImage('straighten photo', im, changes);
+  } catch (e) { state.busy = false; render(); return error(`Could not straighten the photo: ${e.message}`); }
+  finally { $('#progress').hidden = true; $('#cancel').hidden = false; }
+  await runDetection({ index, scope: 'current' });
+};
 const paths=new WeakMap();
 function drawPath(rings) {let value=paths.get(rings);if(value===undefined){value=rings.map(r=>`M${r.map(p=>p.map(n=>Number(n.toFixed(2))).join(',')).join('L')}Z`).join('');paths.set(rings,value);}return value;}
 function viewBox(index) { const im = state.images[index]; return state.views[index] || [0, 0, im.meta.width, im.meta.height]; }
@@ -258,10 +378,10 @@ function renderImages() {
   $('#image-panels').innerHTML = state.images.map((im, index) => {
     const date = im?.date || '';
     return `<article class="image-card ${state.active===index?'scan-selected':''}" data-drop="${index}"><div class="image-heading"><span class="period-badge ${index ? 'newer' : ''}">${im && state.images.filter(Boolean).length===1 ? 'CURRENT' : index ? 'NEWER' : 'OLDER'}</span><input aria-label="${index ? 'Newer' : 'Older'} photo date" class="date-input" data-date="${index}" value="${esc(date)}" placeholder="Photo date / year" /><label class="replace-button" title="${im ? 'Replace photograph' : 'Upload photograph'}">${icon('upload')} ${im ? 'Replace' : 'Upload'}<input type="file" data-upload="${index}" accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" hidden ${state.busy ? 'disabled' : ''} /></label>${im ? `<button class="remove-image" data-remove="${index}" aria-label="Remove ${index ? 'newer' : 'older'} photograph">${icon('close')}</button>` : ''}</div>
-    <div class="image-stage ${state.tool === 'draw' && state.active === index ? 'drawing' : ''}" data-stage="${index}">${im ? `<svg data-svg="${index}" viewBox="${viewBox(index).join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${index ? 'Newer' : 'Older'} aerial photograph with solar area outlines"><image href="${esc(im.preview)}" width="${im.meta.width}" height="${im.meta.height}"/><g data-detail="${index}"></g><g class="outlines" style="display:${state.overlay ? 'block' : 'none'}">${im.features.map(f => `<path data-feature="${esc(f.id)}" data-image="${index}" d="${drawPath(f.rings)}" class="solar-outline ${f.excluded ? 'excluded' : ''} ${f.reviewed ? 'reviewed' : ''} ${state.selected === f.id && state.active === index ? 'selected' : ''}" vector-effect="non-scaling-stroke"><title>${esc(f.id)}${f.excluded ? ' · excluded' : ''}</title></path>`).join('')}</g><polyline data-draft="${index}" fill="#e5b76533" stroke="#f2c67b" stroke-width="2" vector-effect="non-scaling-stroke" /></svg><span class="image-filename">${esc(im.name)}</span><div class="zoom-tools"><button data-zoom="${index},.65" aria-label="Zoom in ${index ? 'newer' : 'older'} photo">+</button><button data-zoom="${index},1.5" aria-label="Zoom out ${index ? 'newer' : 'older'} photo">−</button></div>` : `<label class="upload-zone">${icon('upload')}<strong>Add ${index ? 'newer' : 'older'} photograph</strong><span>GeoTIFF, JPG, PNG or WebP</span><small>Full-resolution files stay on your device</small><input type="file" data-upload="${index}" accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" hidden /></label>`}</div>
-    ${state.loading[index] !== false ? `<div class="image-loading"><span class="spinner"></span><span data-loading="${index}">Reading photo · ${Math.round(state.loading[index]*100)}%</span></div>` : ''}<div class="image-footer">${im ? `<button class="scan-photo" data-select-photo="${index}" aria-pressed="${state.active===index}">${state.active===index?'Current scan photo':'Select for scan'}</button>` : ''}<span>${im ? `${number(im.meta.width)} × ${number(im.meta.height)} px` : 'GeoTIFF preserves scale & coordinates'}</span>${im ? `<button class="geo-status ${im.meta.affine && im.meta.crs ? 'valid' : 'missing'}" data-georef="${index}">${icon('pin')}${im.meta.affine && im.meta.crs ? esc(im.meta.georefSource || im.meta.crs) : im.meta.georefSource === 'approximate drone scale' ? 'Approx. drone scale · adjust' : pixelAreaM2(im.meta) ? 'Scale set · add location' : im.meta.drone ? 'Set drone take-off height' : 'Set scale & location'}</button>` : '<span>Local processing</span>'}</div></article>`;
+    <div class="image-stage ${tracing() && state.active === index ? 'drawing' : ''}" data-stage="${index}">${im ? `<svg data-svg="${index}" viewBox="${viewBox(index).join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${index ? 'Newer' : 'Older'} aerial photograph with solar area outlines"><image href="${esc(im.preview)}" width="${im.meta.width}" height="${im.meta.height}"/><g data-detail="${index}"></g><g class="outlines" style="display:${state.overlay ? 'block' : 'none'}">${im.features.map(f => `<path data-feature="${esc(f.id)}" data-image="${index}" d="${drawPath(f.rings)}" class="solar-outline ${f.excluded ? 'excluded' : ''} ${f.reviewed ? 'reviewed' : ''} ${state.selected === f.id && state.active === index ? 'selected' : ''}" vector-effect="non-scaling-stroke"><title>${esc(f.id)}${f.excluded ? ' · excluded' : ''}</title></path>`).join('')}</g>${im.meta.ruler?.corners && !im.meta.ruler.straightened ? `<polygon class="ruler-outline" points="${im.meta.ruler.corners.map(p => p.join(',')).join(' ')}" vector-effect="non-scaling-stroke"><title>Known panel, ${esc(rulerText(im.meta.ruler))}</title></polygon>` : ''}<polyline data-draft="${index}" fill="#e5b76533" stroke="#f2c67b" stroke-width="2" vector-effect="non-scaling-stroke" /><path data-marks="${index}" class="mark-points" vector-effect="non-scaling-stroke" /></svg><span class="image-filename">${esc(im.name)}</span><div class="zoom-tools"><button data-zoom="${index},.65" aria-label="Zoom in ${index ? 'newer' : 'older'} photo">+</button><button data-zoom="${index},1.5" aria-label="Zoom out ${index ? 'newer' : 'older'} photo">−</button></div>` : `<label class="upload-zone">${icon('upload')}<strong>Add ${index ? 'newer' : 'older'} photograph</strong><span>GeoTIFF, JPG, PNG or WebP</span><small>Full-resolution files stay on your device</small><input type="file" data-upload="${index}" accept=".tif,.tiff,.jpg,.jpeg,.png,.webp" hidden /></label>`}</div>
+    ${state.loading[index] !== false ? `<div class="image-loading"><span class="spinner"></span><span data-loading="${index}">Reading photo · ${Math.round(state.loading[index]*100)}%</span></div>` : ''}<div class="image-footer">${im ? `<button class="scan-photo" data-select-photo="${index}" aria-pressed="${state.active===index}">${state.active===index?'Current scan photo':'Select for scan'}</button>` : ''}<span>${im ? `${number(im.meta.width)} × ${number(im.meta.height)} px` : 'GeoTIFF preserves scale & coordinates'}</span>${im ? `<button class="geo-status ${im.meta.affine && im.meta.crs ? 'valid' : 'missing'}" data-georef="${index}">${icon('pin')}${im.meta.ruler?.sets === 'scale' ? esc(im.meta.ruler.straightened ? 'Straightened · from your panel' : im.meta.ruler.kind === 'panel' ? 'Scale from your panel' : 'Scale from solar modules') : im.meta.affine && im.meta.crs ? esc(im.meta.georefSource || im.meta.crs) : im.meta.georefSource === 'approximate drone scale' ? 'Approx. drone scale · adjust' : pixelAreaM2(im.meta) ? 'Scale set · add location' : im.meta.drone ? 'Set drone take-off height' : 'Set scale & location'}</button>` : '<span>Local processing</span>'}</div></article>`;
   }).join('');
-  bindImages();
+  bindImages(); drawDraft();
 }
 function selectedFeature() { return state.images[state.active]?.features.find(f => f.id === state.selected); }
 function renderInventory() {
@@ -279,9 +399,9 @@ function renderInventory() {
   $('#inventory-count').textContent = image?.analyzed ? `${filtered.length} areas · ${features.filter(f => f.reviewed && !f.excluded).length} reviewed` : 'Detection not run';
   $('#draw-area').classList.toggle('active', state.tool === 'draw');
   if (!filtered.length) { $('#inventory').innerHTML = `<div class="empty-inventory">${icon('scan')}<h3>${image?.analyzed ? state.filter === 'small' ? 'No regions under 1 m²' : 'No areas in this view' : 'Your findings will appear here'}</h3><p>${image?.analyzed ? state.filter === 'small' ? (pixelAreaM2(image.meta) == null ? 'Set the photo scale to find regions by area.' : 'Every included region is at least 1 m².') : 'Check for missed panels and draw any visible solar areas manually.' : 'Upload a current photo and run detection, or explore a supplied study.'}</p></div>`;updateBulkControls(); return; }
-  $('#inventory').innerHTML = `<div class="table-scroll"><table><thead><tr><th class="selection-cell"><input type="checkbox" id="select-page" aria-label="Select all areas on this page" ${state.busy?'disabled':''} /></th><th>Solar area</th><th>Panels</th><th>Area in image</th><th>Real area (× Y)</th><th>Location</th><th>Status</th><th></th></tr></thead><tbody>${filtered.slice(state.page*50, (state.page+1)*50).map(f => {
+  $('#inventory').innerHTML = `<div class="table-scroll"><table><thead><tr><th class="selection-cell"><input type="checkbox" id="select-page" aria-label="Select all areas on this page" ${state.busy?'disabled':''} /></th><th>Solar area</th><th>Panels</th><th>Area in image</th><th>Real area (× Y)<br>length × width</th><th>Location</th><th>Status</th><th></th></tr></thead><tbody>${filtered.slice(state.page*50, (state.page+1)*50).map(f => {
     const m = measure(f, image, state.settings);
-    return `<tr data-row="${esc(f.id)}" class="${f.excluded ? 'row-excluded' : ''} ${state.areaSelection.has(f.id)?'row-selected':''}"><td class="selection-cell"><input type="checkbox" data-select-area="${esc(f.id)}" aria-label="Select area ${esc(f.id)}" ${state.areaSelection.has(f.id)?'checked':''} ${state.busy?'disabled':''} /></td><td><span class="area-dot"></span><strong>${esc(f.id)}</strong><small class="${m.measured != null && m.measured < MIN_REGION_M2 && !f.method?.startsWith('Manual') ? 'small-region' : ''}">${f.method?.startsWith('Manual') ? 'Manually traced' : m.measured != null && m.measured < MIN_REGION_M2 ? 'Under 1 m² · likely noise' : 'Solar region'}</small></td><td>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</td><td>${number(m.measured, 1)} <small>m²</small></td><td>${number(m.plan, 1)} <small>m²</small></td><td class="location-cell">${m.position ? `${m.position[1].toFixed(5)}° N<br>${m.position[0].toFixed(5)}° E` : 'Unlocated'}</td><td><span class="status-pill ${f.excluded ? 'excluded' : f.reviewed ? 'reviewed' : ''}">${f.excluded ? 'Excluded' : f.reviewed ? 'Reviewed' : 'Needs review'}</span></td><td><button class="review-button" data-review="${esc(f.id)}">Review ${icon('arrow')}</button></td></tr>`;
+    return `<tr data-row="${esc(f.id)}" class="${f.excluded ? 'row-excluded' : ''} ${state.areaSelection.has(f.id)?'row-selected':''}"><td class="selection-cell"><input type="checkbox" data-select-area="${esc(f.id)}" aria-label="Select area ${esc(f.id)}" ${state.areaSelection.has(f.id)?'checked':''} ${state.busy?'disabled':''} /></td><td><span class="area-dot"></span><strong>${esc(f.id)}</strong><small class="${m.measured != null && m.measured < MIN_REGION_M2 && !f.method?.startsWith('Manual') ? 'small-region' : ''}">${f.method?.startsWith('Manual') ? 'Manually traced' : m.measured != null && m.measured < MIN_REGION_M2 ? 'Under 1 m² · likely noise' : 'Solar region'}</small></td><td>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</td><td>${number(m.measured, 1)} <small>m²</small></td><td>${number(m.plan, 1)} <small>m²</small>${sizeOf(m, '<small class="real-size">', '</small>')}</td><td class="location-cell">${m.position ? `${m.position[1].toFixed(5)}° N<br>${m.position[0].toFixed(5)}° E` : 'Unlocated'}</td><td><span class="status-pill ${f.excluded ? 'excluded' : f.reviewed ? 'reviewed' : ''}">${f.excluded ? 'Excluded' : f.reviewed ? 'Reviewed' : 'Needs review'}</span></td><td><button class="review-button" data-review="${esc(f.id)}">Review ${icon('arrow')}</button></td></tr>`;
   }).join('')}</tbody></table></div><div class="pagination"><span>${state.page*50+1}–${Math.min((state.page+1)*50,filtered.length)} of ${filtered.length}</span><button class="button small" id="previous-page" ${state.page===0?'disabled':''}>Previous</button><button class="button small" id="next-page" ${(state.page+1)*50>=filtered.length?'disabled':''}>Next</button></div>`;
   $('#previous-page').onclick=()=>{state.page--;renderInventory();}; $('#next-page').onclick=()=>{state.page++;renderInventory();};
   document.querySelectorAll('[data-review]').forEach(b => b.onclick = () => review(b.dataset.review));
@@ -378,9 +498,9 @@ async function loadUpload(file,index,reattachOnly=false) {
       throw new Error(`This button only takes the matching original, ${existing?.name}. To scan a different photo, use New study or Upload on the photo card.`);
     }
     if (!reattach) detachOriginal();
-    if(reattach){im.features=existing.features;im.analyzed=existing.analyzed;im.run=existing.run;im.date=existing.date;im.meta={...existing.meta,original:true};}
+    if(reattach){im.features=existing.features;im.analyzed=existing.analyzed;im.run=existing.run;im.date=existing.date;if(existing.meta.ruler?.straightened){const r=existing.meta.ruler,t=r.straightened;Object.assign(im,await straightenImage(im,rulerFrom({...im.meta,drone:undefined},r.corners,r.size,{view:'angle',lens35:t.lens,swap:t.swap})),{features:existing.features,analyzed:existing.analyzed,run:existing.run});}im.meta=im.meta.width===existing.meta.width&&im.meta.height===existing.meta.height?{...existing.meta,original:true}:im.meta;if(token!==uploadVersions[index]){releaseImage(im);return;}}
     releaseImage(existing);history.clear();state.tool='select';state.drawing=[];state.areaSelection.clear();loadedImage=reattach?null:im;state.images[index]=im;state.views[index]=null;state.active=index;state.mapPeriod=String(index);state.selected=null;state.page=0;
-    const at=locationById(im.meta.factor.location);toast(reattach?'Original reattached. Reviews are preserved; use Detect current photo to rescan.':at.id===OTHER.id?'Photo ready. Choose its location to use the right factor Y.':`Photo ready. Location: ${at.title}, Y ${showY(im.meta.factor.y)}.`);
+    const at=locationById(im.meta.factor.location);toast(reattach?'Original reattached. Reviews are preserved; use Detect current photo to rescan.':pixelAreaM2(im.meta)==null?'Photo ready. It has no scale, so mark one panel you know to measure it.':at.id===OTHER.id?'Photo ready. Choose its location to use the right factor Y.':`Photo ready. Location: ${at.title}, Y ${showY(im.meta.factor.y)}.`);
   } catch(e){if(token===uploadVersions[index])error(`Could not read the photograph: ${e.message}`);}
   finally{if(token===uploadVersions[index]){state.loading[index]=false;render();save();if(loadedImage && loadedImage===state.images[index] && $('#auto-detect').checked){autoScans.set(index,state.images[index]);drainAutoScans();}}}
 }
@@ -395,7 +515,7 @@ function bindImages() {
   document.querySelectorAll('[data-date]').forEach(input => input.onchange = () => { const im = state.images[Number(input.dataset.date)]; if (im) { im.date = input.value.slice(0, 80); renderMetrics(); save(); } });
   document.querySelectorAll('[data-georef]').forEach(button => button.onclick = () => openGeoref(Number(button.dataset.georef)));
   document.querySelectorAll('[data-zoom]').forEach(b => b.onclick = () => { const [i, factor] = b.dataset.zoom.split(','); zoom(Number(i), Number(factor)); });
-  document.querySelectorAll('[data-feature]').forEach(path => path.addEventListener('click', e => { if (state.tool === 'draw'||state.busy) return; e.stopPropagation(); if (path.closest('svg').dataset.moved === 'true') return; if(state.active!==Number(path.dataset.image))state.areaSelection.clear();state.active = Number(path.dataset.image); review(path.dataset.feature); }));
+  document.querySelectorAll('[data-feature]').forEach(path => path.addEventListener('click', e => { if (tracing()||state.busy) return; e.stopPropagation(); if (path.closest('svg').dataset.moved === 'true') return; if(state.active!==Number(path.dataset.image))state.areaSelection.clear();state.active = Number(path.dataset.image); review(path.dataset.feature); }));
   document.querySelectorAll('[data-svg]').forEach(svg => {
     const index = Number(svg.dataset.svg); let drag = null, moved = false;
     svg.addEventListener('wheel', e => { e.preventDefault(); zoom(index, e.deltaY > 0 ? 1.15 : .85, svgPoint(svg, e)); }, { passive: false });
@@ -403,7 +523,7 @@ function bindImages() {
     svg.addEventListener('pointermove', e => { if (!drag) return; const r = svg.getBoundingClientRect(); const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; svg.setPointerCapture(e.pointerId); } const units = Math.max(drag.view[2] / r.width, drag.view[3] / r.height); state.views[index] = [drag.view[0] - dx * units, drag.view[1] - dy * units, drag.view[2], drag.view[3]]; svg.setAttribute('viewBox', viewBox(index).join(' ')); });
     svg.addEventListener('pointercancel', () => { drag = null; });
     svg.addEventListener('pointerup', () => { drag = null; svg.dataset.moved=String(moved); if (moved) refreshView(index); });
-    svg.addEventListener('click', e => { if (state.tool !== 'draw' || state.active !== index) return; const p = svgPoint(svg, e), im = state.images[index]; if (p[0] < 0 || p[1] < 0 || p[0] > im.meta.width || p[1] > im.meta.height) return; if (e.detail > 1) return; state.drawing.push(p); $(`[data-draft="${index}"]`).setAttribute('points', state.drawing.map(p => p.join(',')).join(' ')); });
+    svg.addEventListener('click', e => { if (!tracing() || state.active !== index || (state.tool === 'mark' && svg.dataset.moved === 'true')) return; const p = svgPoint(svg, e), im = state.images[index]; if (state.tool === 'mark') return markCorner(index, svg, p, e); if (p[0] < 0 || p[1] < 0 || p[0] > im.meta.width || p[1] > im.meta.height) return; if (e.detail > 1) return; state.drawing.push(p); drawDraft(); });
     svg.addEventListener('dblclick', e => { if (state.tool === 'draw') { e.preventDefault(); finishDrawing(); } });
   });
 }
@@ -421,7 +541,8 @@ function review(id) {
   const m = measure(f, state.images[state.active], state.settings);
   $('#review-title').textContent = `${f.id} · ${state.active ? 'Newer' : 'Older'} photograph`;
   const v=viewBox(state.active), im=state.images[state.active];
-  $('#review-detail').innerHTML = `<div class="review-preview"><svg viewBox="${v.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Selected solar area close-up"><image href="${esc(im.preview)}" width="${im.meta.width}" height="${im.meta.height}"/><g id="review-native"></g><path d="${drawPath(f.rings)}" fill="#d8c06b33" stroke="#eed879" stroke-width="2" vector-effect="non-scaling-stroke" fill-rule="evenodd"/></svg></div><div class="review-metrics"><div><small>Area in image</small><strong>${number(m.measured, 1)} m²</strong></div><div><small>Real area · × Y</small><strong>${number(m.plan, 1)} m²</strong></div><div><small>${m.estimated ? 'Estimated panels' : 'Manual count'}</small><strong>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</strong></div></div><p class="small-note">${m.position ? `${m.position[1].toFixed(6)}° N, ${m.position[0].toFixed(6)}° E` : 'Coordinates unavailable. Set image georeferencing to locate this area.'}</p>`;
+  $('#review-detail').innerHTML = `<div class="review-preview"><svg viewBox="${v.join(' ')}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Selected solar area close-up"><image href="${esc(im.preview)}" width="${im.meta.width}" height="${im.meta.height}"/><g id="review-native"></g><path d="${drawPath(f.rings)}" fill="#d8c06b33" stroke="#eed879" stroke-width="2" vector-effect="non-scaling-stroke" fill-rule="evenodd"/></svg></div><div class="review-metrics"><div><small>Area in image</small><strong>${number(m.measured, 1)} m²</strong></div><div><small>Real area · × Y</small><strong>${number(m.plan, 1)} m²</strong></div><div><small>Real length × width</small><strong>${sizeOf(m) || '—'}</strong></div><div><small>${m.estimated ? 'Estimated panels' : 'Manual count'}</small><strong>${m.estimated && m.count != null ? '≈ ' : ''}${number(m.count)}</strong></div></div><p class="small-note">${m.position ? `${m.position[1].toFixed(6)}° N, ${m.position[0].toFixed(6)}° E` : 'Coordinates unavailable. Set image georeferencing to locate this area.'}</p>`;
+  $('#known-size').hidden = f.excluded || !!im.meta.ruler?.straightened; $('#known-size').onclick = () => { $('#review-dialog').close(); openRuler(f); };
   $('#area-tilt').value=f.tilt??'';$('#area-module').value=f.moduleArea??'';$('#area-note').value=f.note||'';
   $('#verified-count').value = f.count ?? ''; $('#exclude-area').textContent = f.excluded ? 'Restore detection' : 'Exclude detection';
   if (!$('#review-dialog').open) $('#review-dialog').showModal(); updateDetail(state.active);
@@ -446,6 +567,7 @@ function finishDrawing() {
 let geoIndex = 0;
 function openGeoref(index) {
   if (state.busy) return;
+  if (state.images[index].meta.ruler?.straightened) { selectPhoto(index); return openRuler(); }
   geoIndex = index; const m = state.images[index].meta, a = m.affine;
   const anchor=location(m,[0,0]);
   $('#geo-crs').querySelector('[value="drone"]').hidden = !m.drone;
@@ -479,33 +601,51 @@ function selectPhoto(index) {
   if(state.busy || !state.images[index])return;
   state.active=index;state.mapPeriod=String(index);state.tool='select';state.drawing=[];resetReviewFilters();state.selected=null;render();save();
 }
+// Scan one photo, then read its solar-module grid. A photo with no scale is scanned at two assumed
+// resolutions; if its modules give a clear scale, it is scanned again at the right one.
+async function scanPhoto(image,source,progress,cancelled){
+  const read=async(features,note)=>{if(!image.read||!features.length)return null;progress(.99,note);const check=await measureModules(image,features,{cancelled});if(cancelled())throw new Error('Detection cancelled.');return check;};
+  let {meta}=image,result=await detect(source,progress),check=await read(result.features,'Reading the solar modules…');
+  if(pixelAreaM2(meta)==null&&image.read){
+    const long=Math.max(meta.width,meta.height);
+    if(!trusted(check)&&long>1.3*ASSUMED_EDGE&&result.run.engine==='webgpu'){const closer=await detect({...source,assumedEdge:2*ASSUMED_EDGE},(p,text)=>progress(p,`Looking closer for solar modules · ${text}`)),second=await read(closer.features,'Reading the solar modules…');if(trusted(second))check=second;}
+    if(trusted(check)){
+      const scaled=withRuler(meta,{kind:'modules',gsd:check.gsd,matched:check.matched}),again=await detect({...source,meta:scaled},(p,text)=>progress(p,`Scanning at the right size · ${text}`));
+      if(again.features.length){const better=await read(again.features,'Reading the solar modules…');if(trusted(better))check=better;result=again;meta=withRuler(meta,{kind:'modules',gsd:check.gsd,matched:check.matched});}
+    }
+  }
+  if(check)result.run.modules={gsd:check.gsd,matched:check.matched,groups:check.groups,margin:+check.margin.toFixed(2),trusted:trusted(check)};
+  return {result,meta};
+}
 async function runDetection({index=state.active,scope=$('#scan-scope').value}={}) {
   if (state.busy || state.loading.some(v=>v!==false)) return toast('Wait for the current photo operation to finish.');
   let pending;try{pending=planScan(state.images,index,scope);}catch(e){return toast(e.message);}
   const issue = selectionIssue(pending);
   if (issue) return toast(issue.message);
   const generation=++scanGeneration;state.busy=true;render();$('#run-detection').disabled=true;$('#new-study').disabled=true;$('#site-select').disabled=true;$('#progress').hidden=false;error('');
-  const projectId=state.projectId;const before=pending.map(({image})=>({image,features:image.features,run:image.run,analyzed:image.analyzed}));
+  const projectId=state.projectId;const before=pending.map(({image})=>({image,meta:image.meta,features:image.features,run:image.run,analyzed:image.analyzed}));
   $('#progress-value').value=0;$('#progress-percent').textContent='0%';
   try {
-    const results=[];
+    const results=[],metas=[];
     for(let i=0;i<pending.length;i++){
       const {image}=pending[i];
       $('#progress-text').textContent=`Preparing current photo: ${image.name}`;
       const source=await prepareDetectionImage(image);
       if(generation!==scanGeneration)throw new Error('Detection cancelled.');
-      const result=await detect(source,(p,text)=>{$('#progress-value').value=(i+p)/pending.length;$('#progress-percent').textContent=Math.round((i+p)/pending.length*100)+'%';$('#progress-text').textContent=`${image.name} · ${text}`;});
-      results.push(result);
+      const progress=(p,text)=>{$('#progress-value').value=(i+p)/pending.length;$('#progress-percent').textContent=Math.round((i+p)/pending.length*100)+'%';$('#progress-text').textContent=`${image.name} · ${text}`;};
+      const {result,meta}=await scanPhoto(image,source,progress,()=>generation!==scanGeneration);
+      results.push(result);metas.push(meta);
     }
     if(generation!==scanGeneration)throw new Error('Detection cancelled.');
     if(projectId!==state.projectId)throw new Error('The study changed. Results were not applied.');
-    commitScan(state.images,pending,results);
-    const after=pending.map(({image})=>({image,features:image.features,run:image.run,analyzed:image.analyzed}));
+    commitScan(state.images,pending,results);pending.forEach(({image},i)=>{image.meta=metas[i];});
+    const after=pending.map(({image})=>({image,meta:image.meta,features:image.features,run:image.run,analyzed:image.analyzed}));
     const apply=items=>items.forEach(({image,...values})=>Object.assign(image,values));
     history.add({label:'scan results',undo:()=>apply(before),redo:()=>apply(after)});resetReviewFilters();render();save();
     const noRegions = results.findIndex(r => !r.features.length);
     if (noRegions >= 0) return toast(`No regions detected in ${pending[noRegions].image.name}. ${emptyReason(results[noRegions].run)}`);
-    toast(`Detection complete for ${pending.map(p=>p.image.name).join(', ')}. ${results.some(r=>r.run.source==='reduced preview')?'Preview resolution used; reattach originals for more detail. ':''}Review the outlines.`);
+    const sized=pending.find(({image},i)=>before[i].meta!==image.meta);
+    toast(`Detection complete for ${pending.map(p=>p.image.name).join(', ')}. ${sized?`Its scale came from ${rulerText(sized.image.meta.ruler)}. `:''}${results.some(r=>r.run.source==='reduced preview')?'Preview resolution used; reattach originals for more detail. ':''}Review the outlines.`);
   }catch(e){error(e.message==='Detection cancelled.'?'Detection cancelled. Previous results were preserved.':`Detection could not finish: ${e.message}`);}
   finally{state.busy=false;render();$('#run-detection').disabled=false;$('#new-study').disabled=false;$('#site-select').disabled=false;$('#progress').hidden=true;drainAutoScans();}
 }
@@ -565,7 +705,7 @@ $('#factor-value').oninput = factorResult;
 function applyFactor(y) {
   const id = state.images[state.active].meta.factor.location;
   setCustomY(id, y);
-  const targets = state.images.filter(im => im?.meta.factor?.location === id), before = targets.map(im => im.meta), after = targets.map(im => ({ ...im.meta, factor: factorOf(id) }));
+  const targets = state.images.filter(im => im?.meta.factor?.location === id && !im.meta.ruler), before = targets.map(im => im.meta), after = targets.map(im => ({ ...im.meta, factor: factorOf(id) }));
   targets.forEach((im, i) => im.meta = after[i]);
   history.add({ label: 'factor Y', undo: () => targets.forEach((im, i) => im.meta = before[i]), redo: () => targets.forEach((im, i) => im.meta = after[i]) });
   $('#factor-dialog').close(); afterEdit(); factorsPanel?.();
@@ -649,7 +789,7 @@ document.addEventListener('keydown',e=>{
   if(e.target.closest?.('input,textarea,select,[contenteditable="true"]')||document.querySelector('dialog[open]'))return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){if(state.busy)return;e.preventDefault();if(e.shiftKey?history.redo():history.undo())afterEdit();return;}
   if(state.tool==='draw'&&e.key==='Enter'){e.preventDefault();finishDrawing();}
-  if(state.tool==='draw'&&e.key==='Escape'){state.tool='select';state.drawing=[];renderImages();renderInventory();}
+  if(tracing()&&e.key==='Escape'){state.tool='select';state.drawing=[];renderMetrics();renderImages();renderInventory();}
 });
 $('#confirm-area').onclick = () => { const f = selectedFeature(); if (!f||state.busy) return; const raw = $('#verified-count').value; const count = raw === '' ? null : Number(raw); if (count != null && (!Number.isSafeInteger(count) || count < 0)) return toast('Enter a whole-number panel count of zero or more.'); const tilt=$('#area-tilt').value, module=$('#area-module').value; if(tilt!==''&&(!Number.isFinite(Number(tilt))||Number(tilt)<0||Number(tilt)>80))return toast('Tilt must be between 0 and 80 degrees.'); if(module!==''&&(!Number.isFinite(Number(module))||Number(module)<.1||Number(module)>20))return toast('Module area must be between 0.1 and 20 m².'); const changes={tilt:tilt===''?null:Number(tilt),moduleArea:module===''?null:Number(module),note:$('#area-note').value.slice(0,1000),count,reviewed:true};$('#review-dialog').close();editImage('review area',state.images[state.active],{features:changeFeatures(state.images[state.active],[f.id],changes)}); };
 $('#exclude-area').onclick=()=>{const f=selectedFeature();if(!f||state.busy)return;$('#review-dialog').close();const im=state.images[state.active];editImage(f.excluded?'restore area':'exclude area',im,{features:changeFeatures(im,[f.id],{excluded:!f.excluded})});};
@@ -657,7 +797,7 @@ function saveDroneScale(){
   try{
     const takeoff=checkTakeoff($('#drone-takeoff').value);
     const targets=[state.images[geoIndex],...($('#drone-both').checked&&otherDrone()?[otherDrone()]:[])];
-    const before=targets.map(im=>im.meta),after=targets.map(im=>applyDroneScale(im.meta,takeoff));
+    const before=targets.map(im=>im.meta),after=targets.map(im=>applyDroneScale(withoutRuler(im.meta),takeoff));
     if(!after.some(m=>m.drone.scaled))throw new Error('Height above the roofs must be at least 5 m. Check the take-off height.');
     targets.forEach((im,i)=>im.meta=after[i]);
     history.add({label:'drone scale',undo:()=>targets.forEach((im,i)=>im.meta=before[i]),redo:()=>targets.forEach((im,i)=>im.meta=after[i])});
@@ -670,7 +810,7 @@ function syncGeoFields(){const mode=$('#geo-crs').value;$('#grid-fields').hidden
 function otherDrone(){const other=state.images[1-geoIndex];return other?.meta.drone?other:null;}
 function fillDroneFields(index){
   const im=state.images[index],d=im.meta.drone;
-  $('#drone-info').textContent=`${[d.make,d.model].filter(Boolean).join(' ')||'Drone camera'} · ${number(d.focal35,0)} mm equivalent lens · ${number(im.meta.width)} px wide · ${signed(d.relativeAltitude)} m above the take-off point${d.oblique?' · this photo looks oblique, so check it is straight down':''}`;
+  $('#drone-info').textContent=`${[d.make,d.model].filter(Boolean).join(' ')||'Drone camera'} · ${number(lensOf(d),0)} mm equivalent lens${d.zoom?` with ${number(d.zoom,1)}× digital zoom`:''} · ${number(im.meta.width)} px wide · ${signed(d.relativeAltitude)} m above the take-off point${d.oblique?' · this photo looks oblique, so check it is straight down':''}`;
   $('#drone-takeoff').value=d.takeoff??0;
   const rows=im.features.filter(f=>!f.excluded).map(f=>({f,px:polygonArea(f.rings)})).filter(r=>r.px>0).sort((a,b)=>b.px-a.px).slice(0,300);
   $('#drone-ref').innerHTML=rows.length?rows.map(r=>`<option value="${esc(r.f.id)}">${esc(r.f.id)} · ${number(r.px,0)} px${Number.isInteger(r.f.count)?` · ${r.f.count} panels`:''}</option>`).join(''):'<option value="">No outlined areas yet</option>';
@@ -689,7 +829,7 @@ $('#drone-takeoff').oninput=updateDroneResult;
 $('#drone-fit').onclick=()=>{const im=state.images[geoIndex];const f=im.features.find(x=>x.id===$('#drone-ref').value);
   try{$('#drone-takeoff').value=takeoffFromArea(im.meta.drone,im.meta.width,f?polygonArea(f.rings):0,Number($('#drone-ref-area').value));updateDroneResult();}catch(e){toast(e.message);}};
 $('#geo-crs').onchange=syncGeoFields;
-$('#geo-save').onclick=()=>{if(state.busy)return;if($('#geo-crs').value==='drone')return saveDroneScale();try{const meta=calibrate(state.images[geoIndex].meta,{mode:$('#geo-crs').value,gsd:$('#geo-gsd').value,east:$('#geo-east').value,north:$('#geo-north').value,lat:$('#geo-lat').value,lon:$('#geo-lon').value});$('#georef-dialog').close();editImage('calibration',state.images[geoIndex],{meta});}catch(e){toast(e.message);}};
+$('#geo-save').onclick=()=>{if(state.busy)return;if($('#geo-crs').value==='drone')return saveDroneScale();try{const meta=calibrate(withoutRuler(state.images[geoIndex].meta),{mode:$('#geo-crs').value,gsd:$('#geo-gsd').value,east:$('#geo-east').value,north:$('#geo-north').value,lat:$('#geo-lat').value,lon:$('#geo-lon').value});$('#georef-dialog').close();editImage('calibration',state.images[geoIndex],{meta});}catch(e){toast(e.message);}};
 
 
 function editSettings(changes){if(state.busy)return;const before=state.settings;try{const after=normalizeSettings(changes,before);state.settings=after;history.add({label:'measurement settings',undo:()=>state.settings=before,redo:()=>state.settings=after});afterEdit();}catch(e){syncInputs();toast(e.message);}}
@@ -705,8 +845,8 @@ $('#export-labels').onclick = () => {
 $('#export-project').onclick = () => { download(JSON.stringify(serialize()), 'solar-lens-project.json'); toast('Project saved. Keep original photos for future detection runs.'); };
 $('#export-geojson').onclick = () => { const data = geojson(state.images, state.settings); if (!data.features.length) return toast('No georeferenced results available to export.'); download(JSON.stringify(data), 'solar-lens-outlines.geojson', 'application/geo+json'); if (data.skipped_unlocated_ids.length) toast(`${data.skipped_unlocated_ids.length} unlocated areas were omitted.`); };
 $('#export-csv').onclick = () => {
-  const rows = [['period', 'image', 'date', 'area_id', 'included', 'reviewed', 'panel_count', 'count_method', 'image_area_m2', 'location', 'factor_y', 'real_area_m2', 'face_area_m2', 'assumed_tilt_deg', 'module_face_area_m2', 'latitude', 'longitude', 'method', 'review_note', 'model', 'threshold', 'image_source', 'working_gsd_m']];
-  state.images.forEach((im, index) => im?.analyzed && im.features.forEach(f => { const m = measure(f, im, state.settings); rows.push([index ? 'newer' : 'older', im.name, im.date, f.id, !f.excluded, !!f.reviewed, m.count, m.estimated ? 'area-based estimate' : 'manual count', m.measured, im.meta.factor?.location, im.meta.factor?.y ?? 1, m.plan, m.face, m.tilt, m.moduleArea, m.position?.[1], m.position?.[0], f.method, f.note || '', im.run?.model, im.run?.confidenceThreshold, im.run?.source || im.run?.inferenceEngine, im.run?.workingGsdM]); }));
+  const rows = [['period', 'image', 'date', 'area_id', 'included', 'reviewed', 'panel_count', 'count_method', 'image_area_m2', 'location', 'factor_y', 'factor_source', 'real_area_m2', 'real_length_m', 'real_width_m', 'face_area_m2', 'assumed_tilt_deg', 'module_face_area_m2', 'latitude', 'longitude', 'method', 'review_note', 'model', 'threshold', 'image_source', 'working_gsd_m']];
+  state.images.forEach((im, index) => im?.analyzed && im.features.forEach(f => { const m = measure(f, im, state.settings); rows.push([index ? 'newer' : 'older', im.name, im.date, f.id, !f.excluded, !!f.reviewed, m.count, m.estimated ? 'area-based estimate' : 'manual count', m.measured, im.meta.factor?.location, im.meta.factor?.y ?? 1, im.meta.factor?.source, m.plan, m.length, m.width, m.face, m.tilt, m.moduleArea, m.position?.[1], m.position?.[0], f.method, f.note || '', im.run?.model, im.run?.confidenceThreshold, im.run?.source || im.run?.inferenceEngine, im.run?.workingGsdM]); }));
   if (rows.length === 1) return toast('Run detection or draw an area before exporting.'); download(rows.map(r => r.map(csvCell).join(',')).join('\r\n'), 'solar-lens-measurements.csv', 'text/csv;charset=utf-8');
 };
 $('#import-project').onclick = () => { if (!state.busy && !state.loading.some(v=>v!==false)) $('#project-file').click(); };

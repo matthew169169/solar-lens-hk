@@ -3,7 +3,9 @@ import proj4 from 'proj4';
 import { rasterBands } from './raster-bands.js';
 import { areaAverage, averageBands } from './area-average.js';
 import { previewWindow, previewDimensions } from './scan-plan.js';
-import { readDroneMetadata, readGps } from './drone-scale.js';
+import { readDroneMetadata, readGps, readLens } from './drone-scale.js';
+import { groundView, straightenRows } from './ruler.js';
+import { withRuler, withoutRuler } from './real-size.js';
 import { nearestLocation, withLocation, OTHER } from './factor.js';
 import { location } from './geometry.js';
 import { skyShare, looksOblique } from './batch-data.js';
@@ -118,12 +120,38 @@ export async function openImage(file, { onProgress = () => {}, place = null } = 
       const sky = skyShare(top.data, width, Math.max(1, Math.round(height * .12)) / .12);
       meta = { ...meta, drone: { ...drone, oblique: looksOblique(sky) } };
     }
+    const lens35 = isTiff ? null : readLens(head);
+    if (lens35) meta = { ...meta, lens35 };
     const gps = isTiff ? null : readGps(head), centre = isTiff ? location(meta, [meta.width / 2, meta.height / 2]) : null;
     const found = gps ? nearestLocation(gps.lat, gps.lon) : centre ? nearestLocation(centre[1], centre[0]) : null;
     meta = withLocation(meta, place || found?.id || OTHER.id);
     previewing = false; onProgress(1);
     return { name: file.name, sizeBytes: file.size, sampleFingerprint: await fingerprintSample(file), previewSize: { width, height }, date: date || (file.name.match(/(?:19|20)\d{2}/) || [''])[0], meta, read, dispose, preview: preview.toDataURL('image/jpeg', .88), features: [], analyzed: false };
   } catch (error) { dispose?.(); throw error; }
+}
+
+// Turn a photo taken at an angle into a top-down picture of the marked panel's roof plane.
+// Returns the changes to make to the image; base keeps what is needed to go back.
+export async function straightenImage(image, ruler, onProgress = () => {}) {
+  const base = image.base || { meta: image.meta, preview: image.preview, previewSize: image.previewSize, read: image.read, features: image.features, analyzed: image.analyzed, run: image.run }, { width, height } = base.meta;
+  const view = groundView(ruler, width, height), reduce = Math.min(1, 6000 / Math.max(width, height)), sw = Math.round(width * reduce), sh = Math.round(height * reduce);
+  const source = await base.read([0, 0, width, height], sw, sh), pixels = source.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
+  source.width = 0; source.height = 0;
+  const flat = canvas(view.width, view.height), ctx = flat.getContext('2d', { willReadFrequently: true });
+  for (let y = 0; y < view.height; y += 128) {
+    const end = Math.min(view.height, y + 128);
+    ctx.putImageData(new ImageData(straightenRows(pixels, sw, sh, reduce, view, y, end), view.width, end - y), 0, y);
+    onProgress(end / view.height); await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  const size = previewDimensions(view.width, view.height), small = canvas(size.width, size.height), { drone, ...meta } = withoutRuler(base.meta);
+  small.getContext('2d').drawImage(flat, 0, 0, size.width, size.height);
+  const read = async (window, w, h) => {
+    if (shrinks(window, w)) return readAveraged(bitmapPixels(flat), flat, window, w, h);
+    const c = canvas(w, h); c.getContext('2d').drawImage(flat, window[0], window[1], window[2] - window[0], window[3] - window[1], 0, 0, w, h); return c;
+  };
+  const details = { kind: 'panel', gsd: view.gsd, size: ruler.size, corners: ruler.corners, spread: ruler.spread, straightened: { width, height, tilt: ruler.tilt, lens: ruler.lens, swap: ruler.swapped } };
+  return { base, meta: { ...withRuler({ ...meta, affine: null, crs: null, metric: false, width: view.width, height: view.height }, details), georefSource: 'known panel · straightened', original: true },
+    preview: small.toDataURL('image/jpeg', .88), previewSize: size, read, features: [], analyzed: false, run: undefined };
 }
 
 export async function prepareDetectionImage(image) {

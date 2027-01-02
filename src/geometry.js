@@ -56,10 +56,27 @@ export function centerPixelArea(meta) {
   const center = meta.crs === 'EPSG:3857' ? location(meta, [meta.width / 2, meta.height / 2]) : null;
   return groundFactor(meta, pixelAreaM2(meta), center);
 }
+// Length ÷ width of the rectangle with the same spread as the outline. Exact for rectangles, steady for ragged ones.
+export function aspectRatio(rings) {
+  const c = centroid(rings); let xx = 0, yy = 0, xy = 0;
+  rings.forEach((ring, k) => {
+    let a = 0, b = 0, d = 0, area = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [x0, y0, x1, y1] = [ring[j][0] - c[0], ring[j][1] - c[1], ring[i][0] - c[0], ring[i][1] - c[1]], t = x0 * y1 - x1 * y0;
+      area += t; a += (x0 * x0 + x0 * x1 + x1 * x1) * t; b += (y0 * y0 + y0 * y1 + y1 * y1) * t; d += (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) * t;
+    }
+    const sign = (area < 0 ? -1 : 1) * (k ? -1 : 1); xx += sign * a; yy += sign * b; xy += sign * d / 2;
+  });
+  const mean = (xx + yy) / 2, spread = Math.hypot((xx - yy) / 2, xy), low = mean - spread;
+  return low > 0 && Number.isFinite(mean) ? Math.sqrt((mean + spread) / low) : 1;
+}
 // measured: area of the outline in the photo. plan: real panel area, measured × the location's Y.
 export function measure(feature, image, settings) {
   const { meta } = image, position = location(meta, centroid(feature.rings));
-  return dimensions(feature, settings, polygonArea(feature.rings), groundFactor(meta, pixelAreaM2(meta), position), position, photoFactor(image));
+  const m = dimensions(feature, settings, polygonArea(feature.rings), groundFactor(meta, pixelAreaM2(meta), position), position, photoFactor(image));
+  const ratio = m.plan == null ? null : aspectRatio(feature.rings);
+  // Length × width of the rectangle that has this shape's proportions and real area.
+  return { ...m, length: ratio && Math.sqrt(m.plan * ratio), width: ratio && Math.sqrt(m.plan / ratio) };
 }
 function dimensions(feature, settings, pixels, factor, position, y) {
   const measured = factor == null ? null : pixels * factor;
@@ -142,7 +159,7 @@ export function geojson(images, settings) {
       features.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: rings }, properties: {
         id: f.id, period: index % 2 ? 'newer' : 'older', image: image.name, date: image.date,
         count: m.count, count_method: m.estimated ? 'area-based estimate' : 'manual count',
-        image_area_m2: m.measured, location: image.meta.factor?.location ?? null, factor_y: photoFactor(image), plan_area_m2: m.plan, face_area_m2: m.face,
+        image_area_m2: m.measured, location: image.meta.factor?.location ?? null, factor_y: photoFactor(image), factor_source: image.meta.factor?.source ?? null, plan_area_m2: m.plan, real_length_m: m.length, real_width_m: m.width, face_area_m2: m.face,
         assumed_tilt_deg: m.tilt, module_face_area_m2: m.moduleArea,
         reviewed: f.reviewed, review_note: f.note || '', confidence: f.score ?? null, method: f.method || 'AI segmentation',
         scan_model: image.run?.model ?? null, threshold: image.run?.confidenceThreshold ?? null,
@@ -151,7 +168,7 @@ export function geojson(images, settings) {
       } });
     });
   });
-  return { type: 'FeatureCollection', features, skipped_unlocated_ids: missing, generated_at: new Date().toISOString(), note: 'AI candidates require review. Counts are estimates unless manually entered. plan_area_m2 = image_area_m2 × factor_y, the trained factor of the location; it is meant for a whole photo, not one roof.' };
+  return { type: 'FeatureCollection', features, skipped_unlocated_ids: missing, generated_at: new Date().toISOString(), note: 'AI candidates require review. Counts are estimates unless manually entered. plan_area_m2 = image_area_m2 × factor_y. factor_source: trained or yours = the station factor, meant for a whole photo and not one roof; panel = a panel of known size marked in this photo; modules = the solar modules in this photo. real_length_m × real_width_m is the rectangle with the same area and proportions.' };
 }
 export function csvCell(value) {
   let s = value == null ? '' : String(value);

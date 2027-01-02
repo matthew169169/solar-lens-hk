@@ -1,8 +1,8 @@
 # Solar Lens HK roadmap
 
-31 December 2026 · updated for [v3.1](releases/v3.1.md)
+2 January 2027 · updated for [v3.2](releases/v3.2.md)
 
-Solar Lens finds and measures solar panels in Hong Kong photos. Since v3.0 one YOLO model scans every photo and each station has one trained factor Y that turns outlined area into real panel area. Since v3.1 Y is trained on known 13 × 8 m panels. The main gaps are a measured panel size on the ground, field-marked drone photos at the eight stations that have none, and a stronger Wan Chai, HAECO and Yau Ma Tei.
+Solar Lens finds and measures solar panels in Hong Kong photos. Since v3.0 one YOLO model scans every photo and each station has one trained factor Y that turns outlined area into real panel area. Since v3.1 Y is trained on known 13 × 8 m panels. Since v3.2 one marked panel, or the solar modules, measures any photo. The main gaps are station Y values that count half roofs as 13 × 8 m, a measured panel size on the ground, field-marked drone photos at the eight stations that have none, and a stronger Wan Chai, HAECO and Yau Ma Tei.
 
 ## Principles
 
@@ -71,6 +71,10 @@ At the user's request the drone detector is HLY v4, trained on the same 160 phot
 ### v2.15
 
 Drone photos get approximate panel area from flight height, camera and an adjustable take-off height, calibrated against climb sequences, tennis courts and the 2026 survey. Next: an orthorectified mosaic per flight would remove the remaining error from slopes and tall buildings. See the [v2.15 notes](releases/v2.15.md).
+
+### v3.2
+
+One panel of known size measures every other panel in a photo, straight down or at an angle, and the solar-module grid does so automatically where it can be read. **Next:** retrain station Y with the group size the modules show, test real angled photos of panels, and use the rulers in batch scan. See the [v3.2 notes](releases/v3.2.md) and the [study](../research/known-panel/README.md).
 
 ### v3.1
 

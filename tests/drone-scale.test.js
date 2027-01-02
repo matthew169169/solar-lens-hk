@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readDroneMetadata, readGps, droneGsd, applyDroneScale, takeoffFromArea, checkTakeoff, sameFrame } from '../src/drone-scale.js';
+import { readDroneMetadata, readGps, readLens, lensOf, droneGsd, applyDroneScale, takeoffFromArea, checkTakeoff, sameFrame } from '../src/drone-scale.js';
 import { summary, pixelAreaM2 } from '../src/geometry.js';
 import { validateProject } from '../src/project-data.js';
 
 // A minimal JPEG header like a DJI FC3682 photo: EXIF (make, model, focal lengths, size) plus DJI XMP.
-function djiJpeg({ relative = '+204.50', focal35 = 24, width = 4000, height = 2250, little = true } = {}) {
+function djiJpeg({ relative = '+204.50', focal35 = 24, width = 4000, height = 2250, little = true, zoom = 0, xmp: withXmp = true } = {}) {
   const bytes = [], u16 = v => little ? [v & 255, v >> 8] : [v >> 8, v & 255];
   const u32 = v => little ? [v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24] : [v >>> 24, (v >> 16) & 255, (v >> 8) & 255, v & 255];
   const ascii = t => [...Buffer.from(t + '\0', 'latin1')];
   // TIFF: header(8) · IFD0 at 8 with 3 entries · Exif IFD · data area
   const make = ascii('DJI'), model = ascii('FC3682');
-  const ifd0 = 8, ifd0Size = 2 + 3 * 12 + 4, exif = ifd0 + ifd0Size, exifSize = 2 + 4 * 12 + 4, data = exif + exifSize;
+  const ifd0 = 8, ifd0Size = 2 + 3 * 12 + 4, exif = ifd0 + ifd0Size, exifSize = 2 + (zoom ? 5 : 4) * 12 + 4, data = exif + exifSize;
   const modelAt = data, focalAt = modelAt + model.length;
   const tiff = [...(little ? [0x49, 0x49] : [0x4d, 0x4d]), ...u16(42), ...u32(ifd0),
     ...u16(3),
@@ -19,17 +19,18 @@ function djiJpeg({ relative = '+204.50', focal35 = 24, width = 4000, height = 22
     ...u16(0x0110), ...u16(2), ...u32(model.length), ...u32(modelAt),
     ...u16(0x8769), ...u16(4), ...u32(1), ...u32(exif),
     ...u32(0),
-    ...u16(4),
+    ...u16(zoom ? 5 : 4),
     ...u16(0x920a), ...u16(5), ...u32(1), ...u32(focalAt),
     ...u16(0xa002), ...u16(4), ...u32(1), ...u32(width),
     ...u16(0xa003), ...u16(4), ...u32(1), ...u32(height),
+    ...(zoom ? [...u16(0xa404), ...u16(5), ...u32(1), ...u32(focalAt + 8)] : []),
     ...u16(0xa405), ...u16(3), ...u32(1), ...u16(focal35), 0, 0,
     ...u32(0),
-    ...model, ...u32(672), ...u32(100)];
+    ...model, ...u32(672), ...u32(100), ...(zoom ? [...u32(zoom * 100), ...u32(100)] : [])];
   const app1 = [...Buffer.from('Exif\0\0', 'latin1'), ...tiff];
   const xmp = [...Buffer.from(`http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><rdf:Description drone-dji:AbsoluteAltitude="+249.98" drone-dji:RelativeAltitude="${relative}" drone-dji:GimbalPitchDegree="+0.00"/></x:xmpmeta>`, 'latin1')];
   bytes.push(0xff, 0xd8, 0xff, 0xe1, ...[(app1.length + 2) >> 8, (app1.length + 2) & 255], ...app1);
-  bytes.push(0xff, 0xe1, ...[(xmp.length + 2) >> 8, (xmp.length + 2) & 255], ...xmp, 0xff, 0xd9);
+  if (withXmp) bytes.push(0xff, 0xe1, ...[(xmp.length + 2) >> 8, (xmp.length + 2) & 255], ...xmp); bytes.push(0xff, 0xd9);
   return new Uint8Array(bytes).buffer;
 }
 
@@ -44,6 +45,17 @@ test('reads camera and flight height from DJI EXIF and XMP in either byte order'
   }
   assert.equal(readDroneMetadata(djiJpeg({ relative: 'x' })), null, 'no usable height, no drone scale');
   assert.equal(readDroneMetadata(new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer), null, 'not a JPEG');
+});
+
+test('digital zoom narrows the view, so the scale halves at 2×', () => {
+  const plain = readDroneMetadata(djiJpeg()), zoomed = readDroneMetadata(djiJpeg({ zoom: 2 }));
+  assert.equal(plain.zoom, undefined); assert.equal(readDroneMetadata(djiJpeg({ zoom: 1 })).zoom, undefined); assert.equal(zoomed.zoom, 2);
+  assert.ok(Math.abs(droneGsd(zoomed, 4000, 0) * 2 - droneGsd(plain, 4000, 0)) < 1e-12);
+  assert.equal(takeoffFromArea(zoomed, 4000, 10000, 10000 * droneGsd(zoomed, 4000, 12) ** 2), 12);
+  assert.equal(readLens(djiJpeg({ zoom: 2 })), 48); assert.equal(lensOf(plain), 24);
+  // A phone or camera photo has a lens but no flight height. Phones already include zoom in this value.
+  const phone = djiJpeg({ focal35: 52, zoom: 2, xmp: false }); assert.equal(readDroneMetadata(phone), null); assert.equal(readLens(phone), 52);
+  assert.equal(readLens(new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer), null);
 });
 
 test('metres per pixel follow height above the roofs, matching the measured Hong Lok Yuen courts', () => {

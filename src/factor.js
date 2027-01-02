@@ -87,7 +87,9 @@ export function currentFactor(image) {
 // Attach a location to photo metadata. Drone photos are rescaled with that location's take-off height.
 export function withLocation(meta, id) {
   const factor = factorOf(id), place = locationById(factor.location);
-  const next = { ...meta, factor };
+  // A ruler that gave the photo its scale stays: the station only names the place.
+  if (meta.ruler?.sets === 'scale') return { ...meta, factor: { ...meta.factor, location: factor.location } };
+  const { ruler, ...own } = meta, next = { ...own, factor };
   if (!meta.drone || (meta.metric && meta.georefSource !== 'approximate drone scale')) return next;
   return applyDroneScale(next, place.takeoff ?? meta.drone.takeoff ?? lastTakeoff(), { oblique: meta.drone.oblique });
 }
@@ -96,12 +98,12 @@ export const photoFactor = image => image?.meta?.factor?.y ?? 1;
 
 export function validFactor(f) {
   return !!f && typeof f === 'object' && typeof f.location === 'string' && f.location.length <= 60 &&
-    typeof f.y === 'number' && inRange(f.y) && ['trained', 'yours'].includes(f.source);
+    typeof f.y === 'number' && inRange(f.y) && ['trained', 'yours', 'panel', 'modules'].includes(f.source);
 }
 
 // Y was trained on 2025-26 photos. In the 2016-17 ones almost everything YOLO outlined was not solar.
 export function datedWarning(image) {
   const place = locationById(image?.meta?.factor?.location), year = Number(String(image?.date || '').match(/(?:19|20)\d{2}/)?.[0]);
-  if (!place?.year || !year || year >= place.year - 3 || image.features?.some(f => f.reviewed || f.excluded)) return '';
+  if (!place?.year || image.meta.ruler || !year || year >= place.year - 3 || image.features?.some(f => f.reviewed || f.excluded)) return '';
   return `Y for ${place.title} was trained on ${place.year} photos. In ${year} there were few panels, and most of what YOLO outlines in photos that old is not solar. Review the regions before using the total.`;
 }
